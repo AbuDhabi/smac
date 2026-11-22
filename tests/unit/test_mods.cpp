@@ -1,6 +1,8 @@
 // Mod discovery, manifests and the art-path override (platform/modding.h, platform/win32.h).
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -144,6 +146,49 @@ TEST_CASE("mods: bundled sample mod") {
     CHECK(loaded.mods[0].tile_height == 32);
     CHECK(loaded.mods[0].tile_columns == 8);
     CHECK(fs::is_regular_file(mods::file_path(loaded.mods[0], loaded.mods[0].tiles_file)));
+}
+
+TEST_CASE("mods: shipped Colonization-style mod") {
+    fs::path root = fs::path(OPENSMAC_SOURCE_DIR) / "mods";
+    mods::Loaded loaded = mods::load(root.u8string());
+    auto it = std::find_if(loaded.mods.begin(), loaded.mods.end(), [](const mods::Mod& m) {
+        return m.name == "Colonization-style Alpha Centauri";
+    });
+    REQUIRE(it != loaded.mods.end());  // other mods in a player's mods/ folder are fine
+    const mods::Mod& mod = *it;
+    CHECK(mod.style == mods::Style::kTopdown);
+    CHECK(mod.tile_width == 32);
+    CHECK(mod.tile_height == 32);
+    CHECK(mod.tile_columns == 8);
+
+    fs::path dir = mod.dir;
+    CHECK(fs::is_regular_file(dir / "PALETTE.PCX"));
+    CHECK(fs::is_regular_file(dir / "README.md"));
+    std::string sheet = mods::file_path(mod, mod.tiles_file);
+    REQUIRE(fs::is_regular_file(sheet));
+    std::string bytes;
+    {
+        std::ifstream in(sheet, std::ios::binary);
+        bytes.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    }
+    REQUIRE(bytes.size() > 0x80 + 0x300);
+    CHECK((uint8_t)bytes[0] == 10);  // PCX 8-bit, one plane
+    CHECK((uint8_t)bytes[1] == 5);
+    CHECK((uint8_t)bytes[2] == 1);
+    CHECK((uint8_t)bytes[3] == 8);
+    auto u16 = [&](int at) { return (uint8_t)bytes[at] | ((uint8_t)bytes[at + 1] << 8); };
+    CHECK(u16(8) == 255);   // 256x128 sheet: 8 columns x 4 rows of 32x32 cells
+    CHECK(u16(10) == 127);
+
+    // The palette trailer stores 8-bit channels, not Colonization's 6-bit source values.
+    std::string palette;
+    {
+        std::ifstream in(dir / "PALETTE.PCX", std::ios::binary);
+        in.seekg(-0x300, std::ios::end);
+        palette.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    }
+    REQUIRE(palette.size() == 0x300);
+    CHECK(std::any_of(palette.begin(), palette.end(), [](char c) { return (uint8_t)c > 63; }));
 }
 
 TEST_CASE("mods: art paths are overridden by priority, other paths are not") {

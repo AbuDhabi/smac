@@ -293,3 +293,24 @@ geometry, (4) tilesheet loader and tile renderer, (5) sample mod and smoke test.
 - Whether to add PNG decoding later; it would need a palette quantiser to fit the 8-bit pipeline.
 - Whether the mod root should also be searched in the per-user directory (for read-only installs).
 - Whether to save mod identity for a startup warning in saves / network state.
+
+## 8. Bundled example: Colonization-style Alpha Centauri
+
+`mods/colonization-style/` is a complete, playable first mod. It selects the top-down style and
+ships:
+
+- `tiles.pcx` — 8×4 cells of 32×32 pixels. Cells 0–7 reuse the dither patterns of the original
+  *Sid Meier's Colonization* `TERRAIN.SS` for ocean, desert, plains, grassland and forest; cells 8–10
+  are xenofungus, sea fungus and fog redrawn in the same dithered VGA style; cells 12–24 are new
+  river, road, mag tube, bonus, faction-token and cursor overlays.
+- `PALETTE.PCX` — installs the Colonization 256-colour palette for game indices 10..245. This
+  recolours all indexed art, including the UI, so the whole game shares the period colour range;
+  the engine still owns system colours 0..9 and 246..255.
+- `generate.py` — rebuilds the two PCX files and `mod.ini` from a local Colonization install
+  (`python3 generate.py /path/to/SMColoni/COLONIZE`). Requires Python 3 and Pillow. The generated
+  files are checked in; the original game is not needed to play.
+- `README.md` — short description and regeneration instructions.
+
+The content is still Alpha Centauri: the index mapping and engine rules are unchanged, so fungus,
+faction markers, mag tubes and fog keep their SMAC meanings. `tests/unit/test_mods.cpp` checks that
+the shipped manifest, sheet dimensions and 8-bit palette trailer stay valid.

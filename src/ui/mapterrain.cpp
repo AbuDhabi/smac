@@ -100,7 +100,7 @@ int32_t GAMEAPI MapWin_gen_terrain_poly(Buffer* dest, uint8_t* win, int32_t zoom
                                         int32_t options, int32_t x, int32_t y, int32_t px, int32_t py) {
     if (y < 0 || MapAreaY <= y || x < 0 || MapAreaX <= x) return 0;
     if (ui_map_style() == MapStyle::kTopdown)
-        return MapTopdown_gen_tile(dest, win, faction_id, options, x, y, px, py);
+        return MapTopdown_gen_tile(dest, win, faction_id, options, zoom, x, y, px, py);
     const uint32_t opts = (uint32_t)options;
     const int32_t f = faction_id;
     MAP* sq = tile(x, y);

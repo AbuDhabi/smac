@@ -22,12 +22,16 @@ bool g_ready = false;
 constexpr int32_t kKey = 9;  // raw art index 255 + the art pixel offset 10
 
 int32_t trunc_div4(int32_t v) { return (v + ((v >> 31) & 3)) >> 2; }
+int32_t trunc_div16(int32_t v) { return (v + ((v >> 31) & 0xF)) >> 4; }
 
-int32_t tile_size(uint8_t* win) {
-    int32_t zoom = map_win(win).zoom;
-    int32_t unit = ZoomNum < 1 ? trunc_div4((zoom + 0x10) * 0x32 + 1) : trunc_div4(ZoomNum * 0x32 / ZoomDenom + 1);
-    return std::max(4, std::max(1, unit) * 4);
+// Same q as the isometric renderer (mapwin.cpp:252): (zoom + 16) * 50 / 16, rounded to a multiple of 4.
+int32_t tile_size_for_zoom(int32_t zoom) {
+    int32_t scale = ZoomNum < 1 ? trunc_div16((zoom + 0x10) * 0x32) : ZoomNum * 0x32 / ZoomDenom;
+    int32_t q = std::max(1, trunc_div4(scale + 1));
+    return std::max(4, q * 4);
 }
+
+int32_t tile_size(uint8_t* win) { return tile_size_for_zoom(map_win(win).zoom); }
 
 int32_t wrap_x(int32_t x) {
     if ((MapToggleFlat & 1) != 0 || MapAreaX <= 0) return x;
@@ -148,14 +152,15 @@ int32_t MapTopdown_point_to_tile(uint8_t* win, int32_t px, int32_t py, int32_t* 
     return mapgeom::point_to_tile(view(win), px, py, out_x, out_y) ? 0 : 1;
 }
 
-int32_t MapTopdown_gen_tile(Buffer* dest, uint8_t* win, int32_t f, int32_t options, int32_t x, int32_t y, int32_t px,
-                            int32_t py) {
+int32_t MapTopdown_gen_tile(Buffer* dest, uint8_t* win, int32_t f, int32_t options, int32_t zoom, int32_t x, int32_t y,
+                            int32_t px, int32_t py) {
     if (y < 0 || y >= MapAreaY || x < 0 || x >= MapAreaX || !g_ready) return 0;
     MAP* sq = tile(x, y);
     const uint32_t items = sq->items;
     const bool ocean = (sq->climate & 0xE0) < 0x60;
-    const bool seen = visible(sq, f, map_win(win).zoom);
-    const int32_t size = map_win(win).tile_w;
+    // Status/base panels call the terrain generator without a MapWin, passing their own zoom.
+    const bool seen = visible(sq, f, win ? map_win(win).zoom : zoom);
+    const int32_t size = win ? map_win(win).tile_w : tile_size_for_zoom(zoom);
 
     // The rest of the UI uses TileCorners in W, N, E, S order: TL, TR, BR, BL of the square.
     TileCorners[0][0] = px;

@@ -2,7 +2,9 @@
 /orig/
 /game/
 /game-modded/
-/mods/
+/mods/*
+# The bundled, playable example mod is part of the repository; player-added mods stay ignored.
+!/mods/colonization-style/
 # Downloaded third-party tools and reference projects (see README)
 /tools/
 /ref/
