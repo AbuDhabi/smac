@@ -27,6 +27,13 @@ bool ieq(const std::string& a, const std::string& b) {
     return true;
 }
 
+std::string lower(const std::string& s) {
+    std::string out = s;
+    for (char& c : out)
+        if (c >= 'A' && c <= 'Z') c += 32;
+    return out;
+}
+
 std::string trim(const std::string& s) {
     size_t b = 0, e = s.size();
     while (b < e && (s[b] == ' ' || s[b] == '\t' || s[b] == '\r' || s[b] == '\n')) b++;
@@ -97,6 +104,59 @@ bool host_mkdir(const char* path) {
 namespace {
 std::string g_saves_dir;  // set_saves_dir
 std::vector<std::pair<std::string, std::string>> g_builtin_files;  // set_builtin_file
+std::vector<std::string> g_mod_roots;  // set_mod_roots, highest priority first
+
+// Only art is replaceable: text, ini, saves and the data image stay with the original game.
+bool is_art_path(const std::string& p) {
+    if (p.empty() || p[0] == '/') return false;
+    size_t pos = 0;
+    while (pos <= p.size()) {
+        size_t e = p.find('/', pos);
+        std::string comp = p.substr(pos, e == std::string::npos ? std::string::npos : e - pos);
+        if (comp == "..") return false;
+        if (e == std::string::npos) break;
+        pos = e + 1;
+    }
+    size_t slash = p.find_last_of('/');
+    std::string file = slash == std::string::npos ? p : p.substr(slash + 1);
+    size_t dot = file.find_last_of('.');
+    if (dot == std::string::npos) return false;
+    std::string ext = lower(file.substr(dot));
+    return ext == ".pcx" || ext == ".flc" || ext == ".cvr" || ext == ".wve" || ext == ".wav";
+}
+
+// Walks rel component by component below base, matching names case-insensitively like the game
+// directory does. "" when a component does not exist.
+std::string resolve_below(const std::string& base, const std::string& rel) {
+    std::string result;
+    size_t pos = 0;
+    bool ok = true;
+    while (pos <= rel.size()) {
+        size_t e = rel.find('/', pos);
+        std::string comp = rel.substr(pos, e == std::string::npos ? std::string::npos : e - pos);
+        if (!comp.empty()) {
+            if (comp == "..") return "";
+            std::string cand = result.empty() ? comp : result + "/" + comp;
+            std::error_code ec;
+            if (ok && !fs::exists(base + "/" + cand, ec)) {
+                bool found = false;
+                for (fs::directory_iterator it(base + "/" + result, ec), end; !ec && it != end; it.increment(ec)) {
+                    std::string name = it->path().filename().string();
+                    if (ieq(name, comp)) {
+                        cand = result.empty() ? name : result + "/" + name;
+                        found = true;
+                        break;
+                    }
+                }
+                if (!found) ok = false;
+            }
+            result = cand;
+        }
+        if (e == std::string::npos) break;
+        pos = e + 1;
+    }
+    return ok ? base + "/" + result : "";
+}
 }  // namespace
 
 void set_builtin_file(const char* name, const char* host_path) {
@@ -110,6 +170,8 @@ void set_saves_dir(const char* dir) {
     while (g_saves_dir.size() > 1 && g_saves_dir.back() == '/') g_saves_dir.pop_back();
 }
 
+void set_mod_roots(const std::vector<std::string>& roots) { g_mod_roots = roots; }
+
 const char* resolve_path(const char* path, char* out, uint32_t out_size) {
     std::string p(path);
     for (char& c : p)
@@ -118,6 +180,19 @@ const char* resolve_path(const char* path, char* out, uint32_t out_size) {
         p = g_saves_dir + p.substr(5);
         std::error_code ec;
         fs::create_directories(g_saves_dir, ec);  // made when first used
+    }
+    if (!g_mod_roots.empty() && is_art_path(p)) {
+        for (const std::string& root : g_mod_roots) {
+            std::string host = root;
+            while (!host.empty() && (host.back() == '/' || host.back() == '\\')) host.pop_back();
+            std::string found = resolve_below(host, p);
+            bool is_dir = false;
+            uint64_t size = 0;
+            if (!found.empty() && host_stat(found.c_str(), &is_dir, &size) && !is_dir) {
+                std::snprintf(out, out_size, "%s", found.c_str());
+                return out;
+            }
+        }
     }
     std::string result;
     size_t pos = 0;

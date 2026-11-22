@@ -1,0 +1,168 @@
+// Mod discovery, manifests and the art-path override (platform/modding.h, platform/win32.h).
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <vector>
+
+#include "platform/modding.h"
+#include "platform/win32.h"
+#include "unit.h"
+
+namespace fs = std::filesystem;
+
+namespace {
+
+struct TempRoot {
+    fs::path path;
+    explicit TempRoot(const char* name) : path(fs::temp_directory_path() / (std::string("opensmac_mods_") + name)) {
+        fs::remove_all(path);
+        fs::create_directories(path);
+    }
+    ~TempRoot() {
+        platform::set_mod_roots({});
+        std::error_code ec;
+        fs::remove_all(path, ec);
+    }
+};
+
+struct ModRoots {
+    explicit ModRoots(const std::vector<std::string>& roots) { platform::set_mod_roots(roots); }
+    ~ModRoots() { platform::set_mod_roots({}); }
+};
+
+struct SaveCwd {
+    fs::path old = fs::current_path();
+    explicit SaveCwd(const fs::path& dir) { fs::current_path(dir); }
+    ~SaveCwd() { fs::current_path(old); }
+};
+
+void write(const fs::path& path, const std::string& text) {
+    fs::create_directories(path.parent_path());
+    std::ofstream(path, std::ios::binary) << text;
+}
+
+// The minimum PCX header and palette the mod loader checks (it does not decode the pixels).
+void write_pcx(const fs::path& path, int w, int h) {
+    std::string data(0x80 + 0x300, 0);
+    auto u16 = [&](int at, int v) { data[at] = (char)(v & 0xFF); data[at + 1] = (char)(v >> 8); };
+    data[0] = 10;
+    data[1] = 5;
+    data[2] = 1;
+    data[3] = 8;
+    u16(8, w - 1);
+    u16(10, h - 1);
+    data[0x41] = 1;
+    u16(0x42, 32);
+    write(path, data);
+}
+
+std::string resolve(const std::string& path) {
+    char out[1024] = "";
+    platform::resolve_path(path.c_str(), out, sizeof(out));
+    return out;
+}
+
+#ifndef OPENSMAC_SOURCE_DIR
+#define OPENSMAC_SOURCE_DIR "."
+#endif
+
+}  // namespace
+
+TEST_CASE("mods: manifest defaults and validation") {
+    TempRoot root("manifest");
+    fs::path path = root.path / "mod.ini";
+    write(path, "[mod]\nname=Test mod\n");
+    mods::Mod m;
+    std::string error, warning;
+    REQUIRE(mods::parse_manifest(path.u8string(), &m, &error, &warning));
+    CHECK(error.empty());
+    CHECK(warning.empty());
+    CHECK(m.name == "Test mod");
+    CHECK(m.enabled);
+    CHECK(m.style == mods::Style::kIsometric);
+    CHECK(m.tiles_file == "topdown.pcx");
+    CHECK(m.tile_width == 32);
+    CHECK(m.tile_height == 32);
+    CHECK(m.tile_columns == 8);
+
+    write(path, "[mod]\nname=Other\nenabled=0\nmap_style=topdown\n[tiles]\nfile=tiles.pcx\nwidth=16\nheight=20\ncolumns=8\n");
+    REQUIRE(mods::parse_manifest(path.u8string(), &m, &error, &warning));
+    CHECK(!m.enabled);
+    CHECK(m.style == mods::Style::kTopdown);
+    CHECK(m.tiles_file == "tiles.pcx");
+    CHECK(m.tile_width == 16);
+    CHECK(m.tile_height == 20);
+    CHECK(m.tile_columns == 8);
+
+    write(path, "[mod]\nname=Bad\nmap_style=sideways\n[tiles]\nfile=tiles.pcx\n");
+    REQUIRE(mods::parse_manifest(path.u8string(), &m, &error, &warning));
+    CHECK(m.style == mods::Style::kIsometric);
+    CHECK(warning.find("unknown map_style") != std::string::npos);
+
+    write(path, "[mod]\nname=Bad\n[tiles]\nfile=../secret.pcx\n");
+    CHECK(!mods::parse_manifest(path.u8string(), &m, &error, &warning));
+
+    write(path, "[mod]\n[tiles]\n");
+    CHECK(!mods::parse_manifest(path.u8string(), &m, &error, &warning));
+    CHECK(error.find("name") != std::string::npos);
+}
+
+TEST_CASE("mods: discovery, order, disabled mods and the tilesheet") {
+    TempRoot root("discover");
+    fs::path mods = root.path / "mods";
+    write(mods / "z-last" / "mod.ini", "[mod]\nname=Last\nmap_style=topdown\n[tiles]\nfile=tiles.pcx\nwidth=16\nheight=16\n");
+    write_pcx(mods / "z-last" / "tiles.pcx", 128, 64);
+    write(mods / "a-first" / "mod.ini", "[mod]\nname=First\nmap_style=topdown\n[tiles]\nfile=tiles.pcx\n");
+    write_pcx(mods / "a-first" / "tiles.pcx", 256, 128);
+    write(mods / "m-off" / "mod.ini", "[mod]\nname=Off\nenabled=0\n");
+    write(mods / "broken" / "mod.ini", "[mod]\ndescription=no name\n");
+    write(mods / "empty" / "readme.txt", "not a mod");
+
+    mods::Loaded loaded = mods::load(mods.u8string());
+    REQUIRE(loaded.mods.size() == 2);
+    CHECK(loaded.mods[0].name == "First");
+    CHECK(loaded.mods[1].name == "Last");
+    CHECK(loaded.style == mods::Style::kTopdown);
+    CHECK(loaded.style_mod == 0);
+    CHECK(loaded.tiles_mod == 0);
+    CHECK(loaded.mods[1].tile_columns == 8);  // derived from the 256 px wide sheet
+    CHECK(loaded.warnings.size() >= 2);       // broken manifest and the conflicting style
+
+    CHECK(mods::load("").mods.empty());
+    CHECK(mods::load((root.path / "missing").u8string()).mods.empty());
+}
+
+TEST_CASE("mods: bundled sample mod") {
+    fs::path root = fs::path(OPENSMAC_SOURCE_DIR) / "tests/data/mods";
+    mods::Loaded loaded = mods::load(root.u8string());
+    REQUIRE(loaded.mods.size() == 1);
+    CHECK(loaded.warnings.empty());
+    CHECK(loaded.style == mods::Style::kTopdown);
+    CHECK(loaded.tiles_mod == 0);
+    CHECK(loaded.mods[0].name == "Top-down demo");
+    CHECK(loaded.mods[0].tile_width == 32);
+    CHECK(loaded.mods[0].tile_height == 32);
+    CHECK(loaded.mods[0].tile_columns == 8);
+    CHECK(fs::is_regular_file(mods::file_path(loaded.mods[0], loaded.mods[0].tiles_file)));
+}
+
+TEST_CASE("mods: art paths are overridden by priority, other paths are not") {
+    TempRoot root("override");
+    fs::path game = root.path / "game", low = root.path / "low", high = root.path / "high";
+    write(game / "TEXTURE.PCX", "original");
+    write(game / "alpha.txt", "rules");
+    write(low / "texture.pcx", "low");
+    write(high / "Texture.pcx", "high");
+    SaveCwd cwd(game);
+    ModRoots roots({high.u8string(), low.u8string()});
+
+    CHECK(resolve("TEXTURE.PCX") == (high / "Texture.pcx").u8string());
+    CHECK(resolve("texture.pcx") == (high / "Texture.pcx").u8string());
+    CHECK(resolve("alpha.txt") == "alpha.txt");  // relative paths stay relative when not overridden
+    CHECK(resolve("saves/game.sav").find("game.sav") != std::string::npos);
+
+    platform::set_mod_roots({low.u8string(), high.u8string()});
+    CHECK(resolve("TEXTURE.PCX") == (low / "texture.pcx").u8string());
+    platform::set_mod_roots({});
+    CHECK(resolve("TEXTURE.PCX") == "TEXTURE.PCX");
+}

@@ -1,0 +1,46 @@
+// Mod discovery and manifest parsing (OpenSMAC's graphics-mod support).
+//
+// A mod is a folder below the mods root with a mod.ini ([mod] and [tiles] sections). Nothing here
+// needs SDL or the UI, so the rules are unit-testable; the app turns the result into the art-path
+// override (platform/win32.h) and the map style (ui/mapstyle.h).
+#pragma once
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace mods {
+
+enum class Style { kIsometric, kTopdown };
+
+struct Mod {
+    std::string dir;  // host path to the folder (absolute when discovered by load)
+    std::string name;
+    std::string version;
+    std::string description;
+    bool enabled = true;
+    Style style = Style::kIsometric;
+    std::string tiles_file = "topdown.pcx";  // relative to dir
+    int32_t tile_width = 32, tile_height = 32, tile_columns = 8;
+};
+
+struct Loaded {
+    std::vector<Mod> mods;  // active mods, lowest priority first
+    std::vector<std::string> warnings;
+    Style style = Style::kIsometric;
+    int style_mod = -1;  // index of the mod that selected the style, or -1
+    int tiles_mod = -1;  // index of the mod whose tilesheet the map uses, or -1
+};
+
+// Parses path as a mod.ini. On false, *error says why and the mod must be skipped; *warning (when
+// given) receives non-fatal problems (an unknown map style, for example).
+bool parse_manifest(const std::string& path, Mod* out, std::string* error, std::string* warning);
+
+// Scans the immediate subdirectories of root (empty: no mods), sorted case-insensitively by folder
+// name. Invalid or disabled mods are skipped with a warning. The first active mod that asks for a
+// non-isometric style provides the tilesheet; conflicting ones are reported and ignored.
+Loaded load(const std::string& root);
+
+// The host path of a file inside a mod (no traversal: the caller supplies manifest values).
+std::string file_path(const Mod& m, const std::string& file);
+
+}  // namespace mods

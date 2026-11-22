@@ -14,6 +14,8 @@
 #include "engine/ui_bridge.h"
 #include "engine/util.h"
 #include "engine/veh.h"
+#include "ui/maptopdown.h"
+#include "ui/mapstyle.h"
 #include "ui/sprites.h"
 #include "ui/texture.h"
 
@@ -148,6 +150,10 @@ bool ui_mapdump_write(uint8_t* win, const char* path, int32_t viewer) {
 
 bool ui_mapdump_like(uint8_t* win, const char* path, const char* like, int32_t scroll_from_x, int32_t scroll_from_y,
                      uint32_t options, int32_t radius_x, int32_t radius_y, int32_t radius_r) {
+    if (ui_map_style() == MapStyle::kTopdown && like && *like) {
+        std::fprintf(stderr, "--like reference dumps are isometric and cannot be replayed in top-down mode\n");
+        return false;
+    }
     MapWinNative* n = ui_mapwin_native(win);
     if (!n || !n->canvas) return false;
     int32_t viewer = CurrentPlayerFaction;
@@ -237,6 +243,10 @@ void THISCALL MapWin_clear(uint8_t* win, int32_t index) {
 // ---- geometry -----------------------------------------------------------------------------------
 
 void THISCALL pfncZoomProcessing(uint8_t* win) {
+    if (ui_map_style() == MapStyle::kTopdown) {
+        MapTopdown_zoom_processing(win);
+        return;
+    }
     map_win(win).pixel_x = 0;
     map_win(win).pixel_y = 0;
     int32_t q = trunc_div4(zoom_scale(map_win(win).zoom, 0x32) + 1);
@@ -335,6 +345,7 @@ void THISCALL pfncZoomProcessing(uint8_t* win) {
 }
 
 int32_t THISCALL pfncPtToTile(uint8_t* win, int32_t px, int32_t py, int32_t* out_x, int32_t* out_y) {
+    if (ui_map_style() == MapStyle::kTopdown) return MapTopdown_point_to_tile(win, px, py, out_x, out_y);
     MapWinNative* n = ui_mapwin_native(win);
     if (!n || px >= n->graphic().width || py >= -n->graphic().height) return 1;
     px -= map_win(win).pixel_x;
@@ -388,6 +399,10 @@ int32_t THISCALL pfncPtToTile(uint8_t* win, int32_t px, int32_t py, int32_t* out
 }
 
 void THISCALL pfncTileToPoint(uint8_t* win, int32_t x, int32_t y, int32_t* px, int32_t* py) {
+    if (ui_map_style() == MapStyle::kTopdown) {
+        MapTopdown_tile_to_point(win, x, y, px, py);
+        return;
+    }
     int32_t ox = map_win(win).origin_x, oy = map_win(win).origin_y;
     int32_t cols = map_win(win).cols_even + map_win(win).cols_odd;
     int32_t d;
@@ -696,11 +711,13 @@ void THISCALL pfncDrawMap(uint8_t* win, int32_t faction_id, int32_t terrain_only
                                     tpy);
         });
     }
-    for_each_tile(2, [&](int32_t tx, int32_t ty) {
-        int32_t tpx, tpy;
-        pfncTileToPoint(win, tx, ty, &tpx, &tpy);
-        MapWin_draw_vehicles(win, tx, ty, tpx, tpy - map_win(win).half_h, faction_id);
-    });
+    if (ui_map_style() != MapStyle::kTopdown) {  // the top-down renderer draws unit/base tokens
+        for_each_tile(2, [&](int32_t tx, int32_t ty) {
+            int32_t tpx, tpy;
+            pfncTileToPoint(win, tx, ty, &tpx, &tpy);
+            MapWin_draw_vehicles(win, tx, ty, tpx, tpy - map_win(win).half_h, faction_id);
+        });
+    }
     MapWin_draw_base_names(win);
     if (map_win(win).options & 0x2000) {
         for_each_tile(2, [&](int32_t tx, int32_t ty) { MapWin_gen_overlays(win, tx, ty); });
@@ -712,6 +729,7 @@ void THISCALL pfncDrawMap(uint8_t* win, int32_t faction_id, int32_t terrain_only
 void THISCALL pfncRedrawMap(uint8_t* win, int32_t flag) {
     MapWinNative* n = ui_mapwin_native(win);
     if (!n) return;
+    if (ui_map_style() == MapStyle::kTopdown) map_win(win).scrolling = 0;  // no diamond scroll math
     Buffer* canvas = n->canvas;
     UiRect rows_rect{0, 0, 0, 0}, cols_rect{0, 0, 0, 0};  // local_64, local_44
     if (map_win(win).pixel_x || map_win(win).pixel_y) map_win(win).scrolling = 0;

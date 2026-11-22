@@ -129,11 +129,14 @@
 #include "engine/ui_bridge.h"
 #include "engine/world.h"
 #include "platform/display.h"
+#include "platform/modding.h"
 #include "platform/ui_platform.h"
 #include "platform/win32.h"
 #include "ui/console.h"
 #include "ui/diplowin.h"
 #include "ui/gfx.h"
+#include "ui/maptopdown.h"
+#include "ui/mapstyle.h"
 #include "ui/mapwin.h"
 #include "ui/colortables.h"
 #include "ui/sprites.h"
@@ -149,6 +152,8 @@ namespace {
 
 struct Options {
     std::string save, gamedir, image, ini, outdir, shot, snapshots, rng;  // defaults: main
+    std::string mods_dir;  // --mods DIR: folder of graphics mods (default: ./mods)
+    bool no_mods = false;  // --no-mods
     std::string dump, like;  // --dump FILE [--like REF]: map canvas dump (ui_mapdump_like)
     std::string basedump;  // --basedump BASE:FILE: the base window's canvases (the oracle's basedump)
     int scroll_x = -1, scroll_y = -1;  // --scroll-from X,Y: the dump's redraw scrolls from there
@@ -731,7 +736,8 @@ int usage() {
         "                [--keys K1,K2,..] [--exit-after-keys] [--animate] [--turns N] [--shot FILE.bmp]\n"
         "                [--snapshots DIR] [--rng FILE]\n"
         "                [--zoom Z] [--center X,Y] [--size WxH] [--hidden] [--outdir DIR] [--gamedir DIR]\n"
-        "                [--image FILE] [--ini FILE] [--dump FILE.smxmap [--like REF.smxmap] [--scroll-from X,Y]\n"
+        "                [--image FILE] [--ini FILE] [--mods DIR] [--no-mods]\n"
+        "                [--dump FILE.smxmap [--like REF.smxmap] [--scroll-from X,Y]\n"
         "                [--dump-options HEX] [--dump-radius X,Y,R]]\n"
         "                [--nosound] [--original-bugs]\n");
     return 2;
@@ -740,6 +746,7 @@ int usage() {
 }  // namespace
 
 int main(int argc, char** argv) {
+    fs::path initial_cwd = fs::current_path();  // before the chdir into the game directory
     for (int i = 1; i < argc; i++) {
         std::string a = argv[i];
         auto next = [&]() -> std::string { return i + 1 < argc ? argv[++i] : ""; };
@@ -760,6 +767,8 @@ int main(int argc, char** argv) {
         } else if (a == "--gamedir") g_opt.gamedir = next();
         else if (a == "--image") g_opt.image = next();
         else if (a == "--ini") g_opt.ini = next();
+        else if (a == "--mods") g_opt.mods_dir = next();
+        else if (a == "--no-mods") g_opt.no_mods = true;
         else if (a == "--outdir") g_opt.outdir = next();
         else if (a == "--viewer") g_opt.viewer = std::atoi(next().c_str());
         else if (a == "--zoom") g_opt.zoom = std::atoi(next().c_str());
@@ -860,6 +869,47 @@ int main(int argc, char** argv) {
     fs::current_path(g_opt.gamedir);
     platform::set_game_dir(".");
     engine_static_init(ini_copy.c_str());
+    // Graphics mods (docs/MODDING.md): folders of mod.ini + art below ./mods (or --mods DIR). Art
+    // paths are overridden before any texture is loaded; a top-down mod also selects the renderer.
+    {
+        bool enabled = !g_opt.no_mods;
+        if (enabled) {
+            char buf[16] = "1";
+            win32::GetPrivateProfileStringA("Alpha Centauri", "Mods", "1", buf, sizeof(buf), ini_copy.c_str());
+            enabled = std::atoi(buf) != 0;
+        }
+        std::string mods_root;
+        if (enabled) {
+            fs::path exe = fs::path(argv[0]);
+            if (exe.is_relative()) exe = initial_cwd / exe;
+            mods_root = g_opt.mods_dir.empty()
+                            ? (exe.parent_path() / "mods").u8string()
+                            : fs::absolute(initial_cwd / g_opt.mods_dir).u8string();
+        }
+        mods::Loaded loaded = mods::load(mods_root);
+        for (const std::string& w : loaded.warnings) std::fprintf(stderr, "mods: %s\n", w.c_str());
+        if (!loaded.mods.empty()) {
+            std::vector<std::string> roots;
+            for (auto it = loaded.mods.rbegin(); it != loaded.mods.rend(); ++it) roots.push_back(it->dir);
+            platform::set_mod_roots(roots);
+            std::fprintf(stderr, "mods: %zu active, highest priority %s\n", roots.size(), roots.front().c_str());
+        }
+        if (loaded.style == mods::Style::kTopdown && loaded.tiles_mod >= 0) {
+            const mods::Mod& m = loaded.mods[loaded.tiles_mod];
+            TopdownArt art;
+            art.sheet = mods::file_path(m, m.tiles_file);
+            art.cell_width = m.tile_width;
+            art.cell_height = m.tile_height;
+            art.columns = m.tile_columns;
+            if (MapTopdown_init(art)) {
+                ui_set_map_style(MapStyle::kTopdown);
+                std::fprintf(stderr, "mods: top-down tiles %s (%dx%d, %d columns)\n", art.sheet.c_str(), art.cell_width,
+                             art.cell_height, art.columns);
+            } else {
+                std::fprintf(stderr, "mods: top-down style disabled (cannot load tilesheet)\n");
+            }
+        }
+    }
     // The original's bugs or their fixes (engine/compat.h): --original-bugs, else the ini's key.
     {
         char buf[16] = "";

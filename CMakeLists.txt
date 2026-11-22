@@ -112,8 +112,12 @@ else()
   file(GLOB UNIT_SOURCES CONFIGURE_DEPENDS tests/unit/*.cpp)
   add_executable(opensmac_unit ${UNIT_SOURCES})
   target_include_directories(opensmac_unit PRIVATE third_party tests/unit)
+  target_compile_definitions(opensmac_unit PRIVATE OPENSMAC_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
   target_link_libraries(opensmac_unit PRIVATE opensmac_engine)
   add_test(NAME unit COMMAND opensmac_unit WORKING_DIRECTORY ${CMAKE_BINARY_DIR})
+  # The checked-in sample mod parses and its tilesheet has the declared cell grid (no game data).
+  add_test(NAME mods_smoke COMMAND opensmac_unit -tc="mods: bundled sample mod"
+           WORKING_DIRECTORY ${CMAKE_BINARY_DIR})
   # Golden records (tests/golden, harness/README.md "Golden records"): the original's results of
   # functions, replayed on the states of their scenarios. Need the game's data (game/,
   # src/data/data_image.bin; late140 also its saved game): skipped without them.

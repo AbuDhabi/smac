@@ -7,6 +7,8 @@
 // Paths may use '\\' or '/' separators; native builds treat both as directory separators.
 #pragma once
 #include <cstdint>
+#include <string>
+#include <vector>
 
 namespace win32 {
 
@@ -53,4 +55,7 @@ void set_saves_dir(const char* dir);
 // A file OpenSMAC provides (e.g. its own script texts): a path ending in `name` (any directory, any
 // case) that does not exist resolves to host_path.
 void set_builtin_file(const char* name, const char* host_path);
+// Mod folders to search before the game directory, highest priority first. Only relative art paths
+// (.pcx/.flc/.cvr/.wve/.wav, no ".." components) are redirected; other paths are unaffected.
+void set_mod_roots(const std::vector<std::string>& roots);
 }  // namespace platform

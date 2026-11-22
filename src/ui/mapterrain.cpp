@@ -11,6 +11,8 @@
 #include "engine/ui_bridge.h"
 #include "engine/veh.h"
 #include "ui/colortables.h"
+#include "ui/maptopdown.h"
+#include "ui/mapstyle.h"
 #include "ui/mapwin.h"
 #include "ui/sprites.h"
 #include "ui/texture.h"
@@ -97,6 +99,8 @@ void rotated_quad(int32_t rot, const int32_t light[4], int32_t pts[4][2], int32_
 int32_t GAMEAPI MapWin_gen_terrain_poly(Buffer* dest, uint8_t* win, int32_t zoom, int32_t faction_id, int32_t a5,
                                         int32_t options, int32_t x, int32_t y, int32_t px, int32_t py) {
     if (y < 0 || MapAreaY <= y || x < 0 || MapAreaX <= x) return 0;
+    if (ui_map_style() == MapStyle::kTopdown)
+        return MapTopdown_gen_tile(dest, win, faction_id, options, x, y, px, py);
     const uint32_t opts = (uint32_t)options;
     const int32_t f = faction_id;
     MAP* sq = tile(x, y);

@@ -1,9 +1,9 @@
-# Modding: graphics replacement (design)
+# Modding: graphics replacement
 
-**Status: design proposal, not implemented.** This document specifies a first modding feature:
-a mod is a folder dropped into `./mods` whose files replace the original game's art, and which may
-select a *top-down* map style rendered from a mod-provided square-tile sheet. It is written against
-the current code (file:line references below) so it can be implemented without further archaeology.
+**Status: implemented (v1).** A mod is a folder dropped into `./mods` whose files replace the original
+game's art, and which may select a *top-down* map style rendered from a mod-provided square-tile
+sheet. This document is both the format reference for mod authors and the map of the implementation.
+With no mods present, behaviour is unchanged.
 
 ## 1. Goals and limits
 
@@ -85,10 +85,11 @@ Validation:
   order is the override priority: a later mod wins when two replace the same file.
 - At most one active mod can select a non-default `map_style`; the first one in load order wins and
   a warning names the conflicting folders.
-- Initialisation order in `main`: discover and validate mods, register their roots with the path
-  resolver, publish the map style, **then** call `engine_static_init` /
-  `load_palette` / `load_terrain` (`src/app/opensmac.cpp:862` and `902-910`). Art loading is the
-  first consumer of the override, so it must happen after registration.
+- Initialisation order in `main`: `engine_static_init` reads the ini, then mods are discovered,
+  roots are registered with the path resolver and the map style is published — all before
+  `load_palette` / `load_terrain` (`src/app/opensmac.cpp`). Art loading is the first consumer of the
+  override, so it must happen after registration. A mod that asks for top-down but has no valid
+  tilesheet only warns and leaves the isometric renderer active.
 
 ## 4. Art replacement
 
@@ -102,7 +103,7 @@ implementation `src/platform/win32.cpp:113-163`):
 - Voxel models: `src/ui/voxel.cpp:345-364`.
 - Sound: `src/ui/sound.cpp:201`.
 
-Add one API next to `set_saves_dir` / `set_builtin_file`:
+The API added next to `set_saves_dir` / `set_builtin_file` (`src/platform/win32.h`):
 
 ```cpp
 namespace platform {
@@ -154,7 +155,14 @@ A mod that only recolours same-sized sheets needs no code changes at all once §
 
 A mod with `map_style=topdown` must ship an 8-bit PCX organised as a grid of equal cells. Default
 cell size 32x32, default 8 columns, so the reference sheet is 256x128 with 32 cells in row-major
-order. Indices are fixed; unused cells may be blank but must exist.
+order. Indices are fixed; unused cells may be blank but must exist. `columns` defaults to 8; a value
+of `0` derives it from the sheet width. `tests/data/mods/topdown-demo` is a checked-in example.
+
+**Palette convention:** the engine adds the art offset 10 to every PCX pixel while decoding, so
+store *raw art indices* in the sheet as you would in the original game's art. Raw 255 becomes the
+transparent key 9; raw 0 becomes 10. The game palette (`PALETTE.PCX`, possibly replaced by a mod) is
+the only palette used for display — the tilesheet's embedded palette is read but not installed, so
+use indices 10..245 of the game palette for visible colours.
 
 | Index | Cell | Selected when |
 | --- | --- | --- |
@@ -165,8 +173,8 @@ order. Indices are fixed; unused cells may be blank but must exist.
 | 4–7 | land by rainfall | land; index `4 + ((climate & 0x18) >> 3)` |
 | 8 | xenofungus | land, `items & 0x20` |
 | 9 | sea fungus | ocean, `items & 0x20` |
-| 10 | unexplored / fog | tile not visible to the viewer |
-| 11 | territory outline | optional base-grid outline |
+| 10 | unexplored / fog | tile not visible to the viewer (drawn instead of the whole tile) |
+| 11 | reserved | — |
 | 12 | river | `items & 0x80` |
 | 13 | road | `items & 0x4` |
 | 14 | mag tube | `items & 0x8` |
@@ -178,7 +186,8 @@ order. Indices are fixed; unused cells may be blank but must exist.
 Elevation uses the existing convention: ocean is `(climate & 0xE0) < 0x60`, land is at or above it
 (`src/engine/map.h:55-56`, `src/ui/mapterrain.cpp:112`). Draw order:
 
-`base terrain → coast/water → river → road/mag tube → fungus → bonus → faction token → fog → cursor`.
+`base terrain → river → road/mag tube → fungus → bonus → faction token → cursor`; an unseen tile is
+replaced entirely by cell 10, so fog is not an overlay in v1.
 
 Fog uses the same visibility rule as the isometric renderer (`src/ui/mapterrain.cpp:147-159`):
 omniscient view, spectator (`f < 0`), disabled fog preference and very low zoom all show the tile;
@@ -189,20 +198,22 @@ otherwise an unseen tile is drawn as cell 10 and no overlays or units are drawn.
 SMAC tiles are stored two per row with x having the parity of y:
 `tile(x, y) = MapTiles[MapHalfX * y + (x >> 1)]` (`src/ui/mapwin.cpp:47`). The top-down renderer
 keeps this coordinate system — all engine code, input handling and saved games keep using the same
-`(x, y)` — but places tiles on a staggered square grid:
+`(x, y)` — but places tiles on a staggered square grid. The pure arithmetic lives in
+`src/engine/mapgeom.h/.cpp` (unit-tested without the UI); `src/ui/maptopdown.cpp` fills the view from
+the `MapWin` and delegates:
 
 ```
-tile_w = tile_h = max(4, q * 4)          // q from mapwin.cpp:242; iso uses 8q x 4q
-col    = (x - origin_x) >> 1             // wrapped for round maps
+tile_w = tile_h = max(4, q * 4)              // q from mapwin.cpp:242; iso uses 8q x 4q
+col    = (x >> 1) - (origin_x >> 1)          // wrapped into [0, MapHalfX) for round maps
 topx   = pixel_x + col * tile_w + ((y - origin_y) & 1 ? tile_w / 2 : 0)
 topy   = pixel_y + (y - origin_y) * tile_h
 ```
 
 `pfncTileToPoint` returns the cell's top-left, matching the existing convention. The inverse
 `pfncPtToTile` finds `row = (py - pixel_y) / tile_h`, then
-`col = (px - pixel_x - (row & 1 ? tile_w/2 : 0)) / tile_w`, then converts back with parity
-`x = origin_x + 2*col + (row & 1)`, wrapping x on round maps (`MapToggleFlat`,
-`src/ui/mapwin.cpp:37-43`). No elevation offsets are applied in top-down mode.
+`col = (px - pixel_x - (row & 1 ? tile_w/2 : 0)) / tile_w` (plus the origin column), then converts
+back with parity `x = 2 * (origin_col + col) + (y & 1)`, wrapping columns on round maps
+(`MapToggleFlat`, `src/ui/mapwin.cpp:37-43`). No elevation offsets are applied in top-down mode.
 
 `TileCorners` (`src/ui/mapwin.h:33`) must be filled by the top-down tile renderer as the square's
 TL, TR, BR, BL corners in the W, N, E, S order the rest of the code expects. This keeps the radius
@@ -227,8 +238,9 @@ Defaults to isometric, set once at startup from the mods. Then dispatch at these
 | Dumps / harness | `ui_mapdump_like`, `src/ui/mapwin.cpp:118-215` | Reference dumps are isometric. In top-down mode refuse `--like` with a clear message; plain `--dump` still writes the canvas and palette. |
 
 New files: `src/ui/maptopdown.h`, `src/ui/maptopdown.cpp`, `src/ui/mapstyle.h`, `src/ui/mapstyle.cpp`,
-`src/platform/modding.h`, `src/platform/modding.cpp`. Sources are auto-globbed by CMake
-(`CMakeLists.txt:56-61, 112-116, 134`), so no build-file surgery is needed.
+`src/platform/modding.h`, `src/platform/modding.cpp`, `src/engine/mapgeom.h`, `src/engine/mapgeom.cpp`,
+`tests/data/mods/topdown-demo/*`. Sources are auto-globbed by CMake (`CMakeLists.txt:56-61, 112-116,
+134`); the test target gets `OPENSMAC_SOURCE_DIR` so it can read the fixture.
 
 ### 5.4 Deliberate limitations of the first renderer
 
@@ -254,36 +266,30 @@ or the mod loader.
   a mismatched mod cannot desync a network game, but players who want the same map view must use
   the same mod. Saving mod identity for a startup warning is a possible follow-up.
 
-Tests to add alongside the implementation:
+Tests included:
 
 1. `tests/unit/test_mods.cpp`: manifest parsing/defaults/validation, folder ordering, extension
-   allow-list, path-traversal rejection, override precedence using temporary directories. Use the
-   existing doctest setup (`tests/unit/unit_main.cpp`, `tests/unit/test_display.cpp:14-75`,
-   `tests/unit/test_userdir.cpp:39-95`) and follow the pure-logic-plus-thin-filesystem split used by
+   allow-list, path-traversal rejection, override precedence using temporary directories, plus
+   loading the checked-in sample mod. Follows the pure-logic-plus-thin-filesystem split used by
    `display` and `userdir` so the rules are testable without a game install.
-2. `tests/unit/test_maptopdown.cpp`: tile→point→tile round trips for both parities, round-map wrap,
-   zoom sizes, clipping at the map edges. Model it on `tests/unit/test_geometry.cpp:19-126`.
-3. A small checked-in sample mod (a generated 256x128 8-bit PCX plus `mod.ini`) under `tests/data`,
-   used by a `mods_smoke` ctest that starts `opensmac --mods ... --shot ...`, checks that startup
-   reports the active mod without errors, and checks that a screenshot is produced. Pixel contents
-   are not compared against the original (the reference dumps are isometric); the visual result is
-   reviewed manually.
+2. `tests/unit/test_maptopdown.cpp`: tile→point→tile round trips for both parities, round-map wrap
+   and pixel offsets, against `engine/mapgeom.h`.
+3. `mods_smoke` ctest: runs the sample-mod cases of `opensmac_unit` (no game data needed). A full
+   `opensmac --mods ... --shot ...` launch is not part of CI because it needs the original game's
+   data files.
 4. Manual acceptance checklist: drop a recolour-only `TEXTURE.PCX` mod in `mods/`, verify art changes
    and all windows still render; drop the sample top-down mod, verify clicking tiles selects the
    tile under the cursor, scrolling, zooming, the world map, fog and unit/base markers; remove both
    mods and verify the original view returns.
 
-## 7. Implementation order and open questions
+## 7. Open questions and follow-ups
 
-Suggested order: (1) mod discovery + manifest parser and its tests; (2) `platform::set_mod_roots`
-and art-override tests; (3) style switch + top-down geometry and its tests; (4) tilesheet loader and
-tile renderer, including tokens and fog; (5) sample mod, smoke test and this document's user-facing
-sections updated with screenshots.
+Implemented in the order (1) discovery + manifest, (2) art-path override, (3) style switch +
+geometry, (4) tilesheet loader and tile renderer, (5) sample mod and smoke test. Possible follow-ups:
 
-Questions to settle during implementation:
-
-- Exact appearance of the 32 cells (a mod author, not the engine, decides; we ship the sample).
+- The exact appearance of the 32 cells is up to mod authors; the shipped sample is only a demo.
 - Whether to show one token per stack or a count badge. One token per faction is the v1 choice.
 - Whether a runtime toggle (ini key or hotkey) is wanted once both renderers exist.
 - Whether to add PNG decoding later; it would need a palette quantiser to fit the 8-bit pipeline.
 - Whether the mod root should also be searched in the per-user directory (for read-only installs).
+- Whether to save mod identity for a startup warning in saves / network state.
