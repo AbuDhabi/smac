@@ -58,3 +58,4 @@ change this (packaging/README.txt).
 | ![Diplomacy](docs/screenshots/diplo.png) | ![Design workshop](docs/screenshots/design.png) |
 
 Development details (how the reconstruction is verified, releases, layout): [DEVELOPMENT.md](docs/DEVELOPMENT.md).
+Modding design (graphics replacement and top-down maps): [MODDING.md](docs/MODDING.md).
