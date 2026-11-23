@@ -138,6 +138,7 @@
 #include "ui/maptopdown.h"
 #include "ui/mapstyle.h"
 #include "ui/mapwin.h"
+#include "ui/pixelate.h"
 #include "ui/colortables.h"
 #include "ui/sprites.h"
 #include "ui/vehdraw.h"
@@ -888,6 +889,8 @@ int main(int argc, char** argv) {
         }
         mods::Loaded loaded = mods::load(mods_root);
         for (const std::string& w : loaded.warnings) std::fprintf(stderr, "mods: %s\n", w.c_str());
+        ui_set_pixel_scale(loaded.pixelate);
+        if (loaded.pixelate > 1) std::fprintf(stderr, "mods: screen pixel scale %d\n", loaded.pixelate);
         if (!loaded.mods.empty()) {
             std::vector<std::string> roots;
             for (auto it = loaded.mods.rbegin(); it != loaded.mods.rend(); ++it) roots.push_back(it->dir);

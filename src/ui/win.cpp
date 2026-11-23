@@ -31,6 +31,7 @@
 #include "ui/basewin.h"
 #include "ui/console_frame.h"
 #include "ui/mapwin.h"
+#include "ui/pixelate.h"
 #include "ui/popup.h"
 #include "ui/screenwin.h"
 #include "ui/techwin.h"
@@ -661,6 +662,9 @@ void ui_present() {
     popup_draw_windows(&g_canvas);
     draw_bubble(&g_canvas);
     console_draw_cursor(&g_canvas);
+    // A graphics mod's pixel scale is applied to the finished screen, so all art and every drawn
+    // line share the same chunky pixels without changing any layout or hit testing.
+    ui_pixelate_canvas(&g_canvas, &GamePalette);
     set_layers();
     platform::video_present(g_canvas.data, g_canvas.stride, g_canvas.width, g_canvas.height,
                             reinterpret_cast<const platform::Rgb*>(GamePalette.rgb));

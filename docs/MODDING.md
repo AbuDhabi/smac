@@ -16,6 +16,8 @@ Goals:
   movies.
 - A mod can change the *map style* from isometric to top-down. Top-down is a renderer in the game,
   fed by a documented square-tile sheet in the mod — not a trick with isometric art.
+- A mod can ask for the finished screen to be pixelated by a whole-number scale. This changes the
+  size of every drawn pixel (map, interface, text) without changing layout or hit testing.
 - With no mods present, behaviour is byte-for-byte what it is today. Engine state, rules, saves and
   network protocol are untouched.
 
@@ -51,6 +53,7 @@ version=1.0
 description=Civ1-style square tiles
 enabled=1
 map_style=topdown          ; iso (default) or topdown
+pixelate=2                 ; optional screen pixel scale, 1 (off, default) .. 8
 
 [tiles]
 file=tiles.pcx             ; relative to this folder; default topdown.pcx
@@ -65,6 +68,7 @@ Validation:
 - `name` is required; a missing or empty name skips the mod with a diagnostic on stderr.
 - `enabled` defaults to `1`. Unknown keys and unknown sections are ignored, so later versions can
   add fields without breaking old mods.
+- `pixelate` defaults to `1` (off); values outside 1..8 are ignored.
 - An unknown `map_style` skips only that setting (falls back to `iso`) and warns.
 - A malformed or missing tilesheet disables top-down for that mod and warns; the mod's other art
   overrides still apply.
@@ -149,6 +153,17 @@ specific palette. Document these constraints prominently:
 
 A mod that only recolours same-sized sheets needs no code changes at all once §4.1 lands.
 
+### 4.3 Screen pixelation
+
+A mod may ask for the finished screen to be pixelated by setting `pixelate=N` in `[mod]`
+(`N` = 1..8; default 1, off). The filter runs on the composed canvas immediately before it is
+presented or saved as a screenshot: each `N`×`N` block is averaged and replaced by the nearest
+game-palette colour, then the canvas is shown at its normal size. One source pixel therefore
+becomes an `N`×`N` block and a one-pixel line becomes an `N`-pixel line. Layout, window sizes,
+text metrics and hit testing are unchanged, so the interface still fits together. The
+highest-priority active mod that specifies `pixelate` wins; a mod that omits the key leaves an
+earlier mod's choice alone.
+
 ## 5. Top-down map style
 
 ### 5.1 tilesheet format
@@ -198,22 +213,22 @@ otherwise an unseen tile is drawn as cell 10 and no overlays or units are drawn.
 SMAC tiles are stored two per row with x having the parity of y:
 `tile(x, y) = MapTiles[MapHalfX * y + (x >> 1)]` (`src/ui/mapwin.cpp:47`). The top-down renderer
 keeps this coordinate system — all engine code, input handling and saved games keep using the same
-`(x, y)` — but places tiles on a staggered square grid. The pure arithmetic lives in
+`(x, y)` — but places tiles on a true (non-staggered) square grid. The pure arithmetic lives in
 `src/engine/mapgeom.h/.cpp` (unit-tested without the UI); `src/ui/maptopdown.cpp` fills the view from
 the `MapWin` and delegates:
 
 ```
 tile_w = tile_h = max(4, q * 4)              // q from mapwin.cpp:242; iso uses 8q x 4q
 col    = (x >> 1) - (origin_x >> 1)          // wrapped into [0, MapHalfX) for round maps
-topx   = pixel_x + col * tile_w + ((y - origin_y) & 1 ? tile_w / 2 : 0)
+topx   = pixel_x + col * tile_w
 topy   = pixel_y + (y - origin_y) * tile_h
 ```
 
 `pfncTileToPoint` returns the cell's top-left, matching the existing convention. The inverse
-`pfncPtToTile` finds `row = (py - pixel_y) / tile_h`, then
-`col = (px - pixel_x - (row & 1 ? tile_w/2 : 0)) / tile_w` (plus the origin column), then converts
-back with parity `x = 2 * (origin_col + col) + (y & 1)`, wrapping columns on round maps
-(`MapToggleFlat`, `src/ui/mapwin.cpp:37-43`). No elevation offsets are applied in top-down mode.
+`pfncPtToTile` finds `row = (py - pixel_y) / tile_h`, then `col = (px - pixel_x) / tile_w` (plus
+the origin column), then converts back with parity `x = 2 * (origin_col + col) + (y & 1)`, wrapping
+columns on round maps (`MapToggleFlat`, `src/ui/mapwin.cpp:37-43`). Rows are aligned — this is a
+true square grid, not a staggered/brick grid. No elevation offsets are applied in top-down mode.
 
 `TileCorners` (`src/ui/mapwin.h:33`) must be filled by the top-down tile renderer as the square's
 TL, TR, BR, BL corners in the W, N, E, S order the rest of the code expects. This keeps the radius
@@ -294,23 +309,23 @@ geometry, (4) tilesheet loader and tile renderer, (5) sample mod and smoke test.
 - Whether the mod root should also be searched in the per-user directory (for read-only installs).
 - Whether to save mod identity for a startup warning in saves / network state.
 
-## 8. Bundled example: Colonization-style Alpha Centauri
+## 8. Bundled example: Pixelated Alpha Centauri
 
-`mods/colonization-style/` is a complete, playable first mod. It selects the top-down style and
-ships:
+`mods/pixel-smac/` is a complete, playable first mod. It selects the top-down style, asks for
+`pixelate=2`, and ships:
 
-- `tiles.pcx` — 8×4 cells of 32×32 pixels. Cells 0–7 reuse the dither patterns of the original
-  *Sid Meier's Colonization* `TERRAIN.SS` for ocean, desert, plains, grassland and forest; cells 8–10
-  are xenofungus, sea fungus and fog redrawn in the same dithered VGA style; cells 12–24 are new
-  river, road, mag tube, bonus, faction-token and cursor overlays.
-- `PALETTE.PCX` — installs the Colonization 256-colour palette for game indices 10..245. This
-  recolours all indexed art, including the UI, so the whole game shares the period colour range;
-  the engine still owns system colours 0..9 and 246..255.
-- `generate.py` — rebuilds the two PCX files and `mod.ini` from a local Colonization install
-  (`python3 generate.py /path/to/SMColoni/COLONIZE`). Requires Python 3 and Pillow. The generated
-  files are checked in; the original game is not needed to play.
+- `tiles.pcx` — 8×4 cells of 32×32 pixels. Base cells 0–7 are the game's own `TEXTURE.PCX`
+  terrain textures (deep/shallow/coastal water, arid, moist, rainy, forest) downscaled with
+  nearest-neighbour sampling. Cells 8–10 are the original xenofungus, sea fungus and a dark fog
+  pattern; cells 12–14 reuse the original river, road and mag-tube textures; 15–24 are the bonus
+  gem, eight faction tokens and the selection cursor.
+- `generate.py` — rebuilds `tiles.pcx` and `mod.ini` from a local SMAC/SMACX install
+  (`python3 generate.py /path/to/smac`). It reads `TEXTURE.PCX`, `PALETTE.PCX` and the faction
+  `.pcx` files, and writes the sheet in the game's own raw-index convention. Requires Python 3
+  and Pillow; the generated sheet is checked in, so the original game is not needed to play.
 - `README.md` — short description and regeneration instructions.
 
-The content is still Alpha Centauri: the index mapping and engine rules are unchanged, so fungus,
-faction markers, mag tubes and fog keep their SMAC meanings. `tests/unit/test_mods.cpp` checks that
-the shipped manifest, sheet dimensions and 8-bit palette trailer stay valid.
+The result is deliberately still Alpha Centauri: the original textures, palette, transparent
+index, faction colours and terrain meanings are preserved. Only the sampling (square cells instead
+of diamonds) and the screen's pixel size change. `tests/unit/test_mods.cpp` checks that the shipped
+manifest, `pixelate` key, sheet dimensions and 8-bit palette trailer stay valid.

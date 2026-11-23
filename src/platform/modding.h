@@ -19,6 +19,7 @@ struct Mod {
     std::string description;
     bool enabled = true;
     Style style = Style::kIsometric;
+    int32_t pixelate = 0;  // requested screen pixel scale (1..8), 0 = no opinion
     std::string tiles_file = "topdown.pcx";  // relative to dir
     int32_t tile_width = 32, tile_height = 32, tile_columns = 8;
 };
@@ -27,6 +28,7 @@ struct Loaded {
     std::vector<Mod> mods;  // active mods, lowest priority first
     std::vector<std::string> warnings;
     Style style = Style::kIsometric;
+    int32_t pixelate = 1;  // highest-priority active mod's screen pixel scale
     int style_mod = -1;  // index of the mod that selected the style, or -1
     int tiles_mod = -1;  // index of the mod whose tilesheet the map uses, or -1
 };

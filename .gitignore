@@ -4,7 +4,7 @@
 /game-modded/
 /mods/*
 # The bundled, playable example mod is part of the repository; player-added mods stay ignored.
-!/mods/colonization-style/
+!/mods/pixel-smac/
 # Downloaded third-party tools and reference projects (see README)
 /tools/
 /ref/

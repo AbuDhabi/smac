@@ -82,19 +82,27 @@ TEST_CASE("mods: manifest defaults and validation") {
     CHECK(m.name == "Test mod");
     CHECK(m.enabled);
     CHECK(m.style == mods::Style::kIsometric);
+    CHECK(m.pixelate == 0);  // no opinion
     CHECK(m.tiles_file == "topdown.pcx");
     CHECK(m.tile_width == 32);
     CHECK(m.tile_height == 32);
     CHECK(m.tile_columns == 8);
 
-    write(path, "[mod]\nname=Other\nenabled=0\nmap_style=topdown\n[tiles]\nfile=tiles.pcx\nwidth=16\nheight=20\ncolumns=8\n");
+    write(path,
+          "[mod]\nname=Other\nenabled=0\nmap_style=topdown\npixelate=2\n[tiles]\nfile=tiles.pcx\nwidth=16\n"
+          "height=20\ncolumns=8\n");
     REQUIRE(mods::parse_manifest(path.u8string(), &m, &error, &warning));
     CHECK(!m.enabled);
     CHECK(m.style == mods::Style::kTopdown);
+    CHECK(m.pixelate == 2);
     CHECK(m.tiles_file == "tiles.pcx");
     CHECK(m.tile_width == 16);
     CHECK(m.tile_height == 20);
     CHECK(m.tile_columns == 8);
+
+    write(path, "[mod]\nname=Bad\npixelate=99\n");
+    REQUIRE(mods::parse_manifest(path.u8string(), &m, &error, &warning));
+    CHECK(m.pixelate == 0);
 
     write(path, "[mod]\nname=Bad\nmap_style=sideways\n[tiles]\nfile=tiles.pcx\n");
     REQUIRE(mods::parse_manifest(path.u8string(), &m, &error, &warning));
@@ -112,9 +120,10 @@ TEST_CASE("mods: manifest defaults and validation") {
 TEST_CASE("mods: discovery, order, disabled mods and the tilesheet") {
     TempRoot root("discover");
     fs::path mods = root.path / "mods";
-    write(mods / "z-last" / "mod.ini", "[mod]\nname=Last\nmap_style=topdown\n[tiles]\nfile=tiles.pcx\nwidth=16\nheight=16\n");
+    write(mods / "z-last" / "mod.ini",
+          "[mod]\nname=Last\nmap_style=topdown\npixelate=3\n[tiles]\nfile=tiles.pcx\nwidth=16\nheight=16\n");
     write_pcx(mods / "z-last" / "tiles.pcx", 128, 64);
-    write(mods / "a-first" / "mod.ini", "[mod]\nname=First\nmap_style=topdown\n[tiles]\nfile=tiles.pcx\n");
+    write(mods / "a-first" / "mod.ini", "[mod]\nname=First\nmap_style=topdown\npixelate=2\n[tiles]\nfile=tiles.pcx\n");
     write_pcx(mods / "a-first" / "tiles.pcx", 256, 128);
     write(mods / "m-off" / "mod.ini", "[mod]\nname=Off\nenabled=0\n");
     write(mods / "broken" / "mod.ini", "[mod]\ndescription=no name\n");
@@ -127,6 +136,7 @@ TEST_CASE("mods: discovery, order, disabled mods and the tilesheet") {
     CHECK(loaded.style == mods::Style::kTopdown);
     CHECK(loaded.style_mod == 0);
     CHECK(loaded.tiles_mod == 0);
+    CHECK(loaded.pixelate == 3);  // the highest-priority mod's choice wins
     CHECK(loaded.mods[1].tile_columns == 8);  // derived from the 256 px wide sheet
     CHECK(loaded.warnings.size() >= 2);       // broken manifest and the conflicting style
 
@@ -148,21 +158,22 @@ TEST_CASE("mods: bundled sample mod") {
     CHECK(fs::is_regular_file(mods::file_path(loaded.mods[0], loaded.mods[0].tiles_file)));
 }
 
-TEST_CASE("mods: shipped Colonization-style mod") {
+TEST_CASE("mods: shipped pixelated mod") {
     fs::path root = fs::path(OPENSMAC_SOURCE_DIR) / "mods";
     mods::Loaded loaded = mods::load(root.u8string());
     auto it = std::find_if(loaded.mods.begin(), loaded.mods.end(), [](const mods::Mod& m) {
-        return m.name == "Colonization-style Alpha Centauri";
+        return m.name == "Pixelated Alpha Centauri";
     });
     REQUIRE(it != loaded.mods.end());  // other mods in a player's mods/ folder are fine
     const mods::Mod& mod = *it;
     CHECK(mod.style == mods::Style::kTopdown);
+    CHECK(mod.pixelate == 2);
+    CHECK(loaded.pixelate == 2);
     CHECK(mod.tile_width == 32);
     CHECK(mod.tile_height == 32);
     CHECK(mod.tile_columns == 8);
 
     fs::path dir = mod.dir;
-    CHECK(fs::is_regular_file(dir / "PALETTE.PCX"));
     CHECK(fs::is_regular_file(dir / "README.md"));
     std::string sheet = mods::file_path(mod, mod.tiles_file);
     REQUIRE(fs::is_regular_file(sheet));
@@ -179,16 +190,6 @@ TEST_CASE("mods: shipped Colonization-style mod") {
     auto u16 = [&](int at) { return (uint8_t)bytes[at] | ((uint8_t)bytes[at + 1] << 8); };
     CHECK(u16(8) == 255);   // 256x128 sheet: 8 columns x 4 rows of 32x32 cells
     CHECK(u16(10) == 127);
-
-    // The palette trailer stores 8-bit channels, not Colonization's 6-bit source values.
-    std::string palette;
-    {
-        std::ifstream in(dir / "PALETTE.PCX", std::ios::binary);
-        in.seekg(-0x300, std::ios::end);
-        palette.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
-    }
-    REQUIRE(palette.size() == 0x300);
-    CHECK(std::any_of(palette.begin(), palette.end(), [](char c) { return (uint8_t)c > 63; }));
 }
 
 TEST_CASE("mods: art paths are overridden by priority, other paths are not") {

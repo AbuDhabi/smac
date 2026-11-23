@@ -69,6 +69,7 @@ bool parse_manifest(const std::string& path, Mod* out, std::string* error, std::
     out->version = ini_string(path, "version", "");
     out->description = ini_string(path, "description", "");
     out->enabled = lower(ini_string(path, "enabled", "1")) != "0";
+    out->pixelate = ini_int(path, "mod", "pixelate", 0, 0, 8);
     std::string style = lower(ini_string(path, "map_style", "iso"));
     if (style == "topdown") out->style = Style::kTopdown;
     else if (style != "iso") note(warning, "unknown map_style '" + style + "', using iso");
@@ -145,6 +146,9 @@ Loaded load(const std::string& root) {
         }
         int index = (int)result.mods.size();
         result.mods.push_back(m);
+        // The highest-priority mod that asks for a pixel scale wins; a mod with no opinion leaves
+        // an earlier mod's choice alone.
+        if (m.pixelate > 0) result.pixelate = m.pixelate;
         if (m.style == Style::kTopdown && result.style_mod < 0) {
             result.style = Style::kTopdown;
             result.style_mod = index;
