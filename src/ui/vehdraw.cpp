@@ -15,6 +15,7 @@
 #include "engine/veh.h"
 #include "ui/colortables.h"
 #include "ui/mapwin.h"
+#include "ui/maptopdown.h"
 #include "ui/sprites.h"
 #include "ui/voxel.h"
 #include "ui/x87.h"
@@ -1497,6 +1498,11 @@ void THISCALL MapWin_draw_vehicles(uint8_t* win, int32_t x, int32_t y, int32_t p
             if (!MapWinInVehMode || v != MapWinVehA || !veh_ready(v) || (Vehs[v].state & 0x4200) || !MapWinField23BE4)
                 return;
         }
+    }
+    if (MapTopdown_active(win)) {
+        MapTopdown_tile_to_point(win, x, y, &px, &py);
+        MapTopdown_draw_veh(ui_mapwin_native(win)->canvas, win, v, px, py);
+        return;
     }
     veh_draw(ui_mapwin_native(win)->canvas, v, px, py, map_win(win).zoom, mode, 1);
 }

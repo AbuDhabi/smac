@@ -9,10 +9,12 @@
 #include "ui/infowin.h"
 #include "ui/sound.h"
 #include "ui/mapwin.h"
+#include "ui/maptopdown.h"
 #include "ui/help.h"
 #include "ui/techwin.h"
 #include "ui/reports.h"
 
+#include <algorithm>
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
@@ -286,6 +288,7 @@ void THISCALL Console_ready(uint8_t* self) {
                     }
                     inside = ox + 3 <= wx && wx < right;
                 }
+                if (MapTopdown_active(self)) inside = MapTopdown_tile_in_view(self, x, y, 3);
                 if (!inside) pfncMoveMap(main_view(), x, y, 1);
             }
         }
@@ -1950,6 +1953,8 @@ int32_t THISCALL Console_on_key_click(uint8_t* self, int32_t ch, int32_t vk) {
             else if (dir == 1) StatusWin_arrow_right(&InfoWin);
             return 1;
         }
+        // On square tiles each key moves toward the cell it points at on the screen.
+        if (MapTopdown_active(main_view())) dir = MapTopdown_key_dir(dir);
         if (MapWinInVehMode) {
             if (!Console_edit_lock(self)) {
                 int32_t v = console_win(self).veh;
@@ -2004,6 +2009,15 @@ int32_t THISCALL Console_on_key_click(uint8_t* self, int32_t ch, int32_t vk) {
     case 0x10025:
     case 0x10064: {
         // shift+direction: scroll the main view by a third of its size.
+        if (MapTopdown_active(w)) {
+            int32_t s = std::max(1, map_win(w).tile_w);
+            MapWinNative* n = ui_mapwin_native(w);
+            int32_t cols = n ? n->graphic().width / s / 3 : 2, rows = n ? -n->graphic().height / s / 3 : 2;
+            int32_t r = (k == 0x10027 || k == 0x10066) ? cols : (k == 0x10025 || k == 0x10064) ? -cols : 0;
+            int32_t d = (k == 0x10028 || k == 0x10062) ? rows : (k == 0x10026 || k == 0x10068) ? -rows : 0;
+            MapTopdown_scroll(w, r, d);
+            break;
+        }
         int32_t cx = map_win(w).center_x, cy = map_win(w).center_y;
         int32_t x = cx, y = cy;
         if (k == 0x10026 || k == 0x10068) {

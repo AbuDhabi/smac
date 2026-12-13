@@ -44,6 +44,7 @@
 #include "ui/help.h"
 #include "ui/infowin.h"
 #include "ui/mapwin.h"
+#include "ui/maptopdown.h"
 #include "ui/basewin.h"
 #include "ui/basewin_internal.h"
 #include "ui/console.h"
@@ -985,6 +986,28 @@ void worldwin_draw_to(Buffer* c) {
     }
     // WorldWin_draw_box: the main view's tiles.
     uint8_t* main = MapWins[0];
+    if (main && MapTopdown_active(main) && ui_mapwin_native(main)) {
+        // The square view is a turned rectangle on the isometric world map: its four edges, drawn
+        // again a map width to each side where it crosses the seam.
+        int32_t xs[4], ys[4], px[4], py[4];
+        MapTopdown_view_corners(main, xs, ys);
+        int32_t ww = g_world_ox || g_world_oy ? g_world_map.width : pw;
+        int32_t wh = g_world_ox || g_world_oy ? g_world_map.height : ph;
+        for (int32_t i = 0; i < 4; i++) {
+            px[i] = pane.left + g_world_ox + (int32_t)((int64_t)ww * xs[i] / std::max(1, MapAreaX));
+            py[i] = pane.top + g_world_oy + (int32_t)((int64_t)wh * std::max(0, std::min(MapAreaY, ys[i])) /
+                                                      std::max(1, MapAreaY));
+        }
+        UiRect clip = pane;
+        Buffer_set_clip(c, &clip);
+        for (int32_t shift : {-ww, 0, ww}) {
+            if (shift && (MapToggleFlat & 1)) continue;
+            for (int32_t i = 0; i < 4; i++)
+                Buffer_line_2(c, px[i] + shift, py[i], px[(i + 1) & 3] + shift, py[(i + 1) & 3], 0xFF);
+        }
+        Buffer_set_clip(c, &all);
+        return;
+    }
     if (!main || !map_win(main).cols_odd || map_win(main).pixel_x || map_win(main).pixel_y) return;
     int32_t x1, y1, x2, y2;
     if (worldwin_tile_to_pixel(map_win(main).origin_x, map_win(main).origin_y, &x1, &y1)) return;

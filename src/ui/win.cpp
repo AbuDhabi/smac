@@ -31,6 +31,7 @@
 #include "ui/basewin.h"
 #include "ui/console_frame.h"
 #include "ui/mapwin.h"
+#include "ui/maptopdown.h"
 #include "ui/pixelate.h"
 #include "ui/popup.h"
 #include "ui/screenwin.h"
@@ -434,6 +435,13 @@ void draw_map_cursor() {
     if (!console_win(con).cursor_shown && !console_win(con).redraw) return;
     if (!console_win(con).waiting && !(MultiplayerActive && (GameState & 2))) return;
     int32_t x = MapWinCursorX[MapWinCursorIndex], y = MapWinCursorY[MapWinCursorIndex];
+    if (MapTopdown_active(win)) {
+        UiRect view = {0, 0, g_view.width, g_view.height};
+        Buffer_set_clip(&g_canvas, &view);
+        MapTopdown_draw_cursor(&g_canvas, win, x, y);
+        Buffer_set_clip(&g_canvas, nullptr);
+        return;
+    }
     if (y < map_win(win).origin_y || y >= map_win(win).rows_below + map_win(win).rows_above + map_win(win).origin_y)
         return;
     if (!(MapToggleFlat & 1)) {

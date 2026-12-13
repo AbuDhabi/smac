@@ -6,6 +6,7 @@
 #include "ui/tutwin.h"
 #include "ui/slide.h"
 #include "ui/basewin.h"
+#include "ui/maptopdown.h"
 #include "ui/sound.h"
 
 #include <algorithm>
@@ -119,6 +120,7 @@ void console_center() {
 // MapWin_tile_in_view (0x4216F0) (MapWin): whether tile (x, y) is in the view at least `margin` tiles from its edges
 // (land tiles also by their height above the top edge).
 bool mapwin_tile_in_view(uint8_t* win, int32_t x, int32_t y, int32_t margin) {
+    if (MapTopdown_active(win)) return MapTopdown_tile_in_view(win, x, y, margin);
     if (margin && y >= 0 && y < MapAreaY && x >= 0 && x < MapAreaX) {
         uint8_t climate = map_tile(x, y)->climate;
         if ((climate & 0xE0) > 0x60 && (int32_t)(y - (climate >> 5) + 3) < map_win(win).origin_y + margin) return false;

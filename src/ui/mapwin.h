@@ -128,6 +128,8 @@ ADDR_NATIVE(0x470550) int32_t THISCALL MapWin_get_brighting(uint8_t* win, int32_
 ADDR_NATIVE(0x470790) int32_t THISCALL MapWin_get_point_light(uint8_t* win, int32_t x, int32_t y, int32_t corner);
 // Depth value of an ocean tile corner (contour based; 0x39..0x43 at coasts).
 ADDR_NATIVE(0x462190) int32_t GAMEAPI alt_get_ocean_detail(int32_t x, int32_t y, int32_t quadrant, int32_t vertex);
+// Whether faction f currently sees tile (x, y): the fog-of-war test of MapWin_gen_terrain_poly.
+bool MapWin_tile_seen_now(int32_t x, int32_t y, int32_t f);
 // Draws the terrain of tile (x, y) whose top-left is at (px, py).
 ADDR_NATIVE(0x4632D0)
 int32_t GAMEAPI MapWin_gen_terrain_poly(Buffer* dest, uint8_t* win, int32_t zoom, int32_t faction_id, int32_t a5,

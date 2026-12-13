@@ -32,6 +32,7 @@
 #include "platform/ui_platform.h"
 #include "ui/gfx.h"
 #include "ui/mapwin.h"
+#include "ui/maptopdown.h"
 #include "ui/sound.h"
 #include "ui/vehdraw.h"
 #include "ui/voxel.h"
@@ -41,6 +42,7 @@ namespace {
 
 
 bool tile_in_window(uint8_t* win, int32_t x, int32_t y) {
+    if (MapTopdown_active(win)) return MapTopdown_tile_in_view(win, x, y, 0);
     int32_t oy = map_win(win).origin_y, ox = map_win(win).origin_x;
     if (y < oy || y >= map_win(win).rows_below + map_win(win).rows_above + oy) return false;
     int32_t tx = x;
@@ -74,6 +76,13 @@ void wait_ms(uint32_t* last, int32_t ms) {
         now = platform::ticks_ms();
     } while ((int32_t)(now - *last) < ms);
     *last = now;
+}
+
+// A unit at a point of a map window's slide (a tile point minus the half tile height): the top-down
+// renderer's token there, else the isometric sprite.
+void draw_unit(uint8_t* win, Buffer* c, int32_t veh_id, int32_t px, int32_t py, int32_t mode, int32_t f) {
+    if (MapTopdown_active(win)) MapTopdown_draw_veh(c, win, veh_id, px, py + map_win(win).half_h);
+    else veh_draw(c, veh_id, px, py, map_win(win).zoom, mode, f);
 }
 
 struct WinMove {
@@ -178,7 +187,7 @@ void GAMEAPI veh_scoot(int32_t veh_id, int32_t x, int32_t y, int32_t dir, int32_
                 int32_t w = m.r.right - m.r.left, h = m.r.bottom - m.r.top;
                 UiRect at{px, py, px + w, py + h};
                 if (intersects(at, m.r)) {
-                    veh_draw(c, veh_id, px, py, map_win(win).zoom, mode, f);
+                    draw_unit(win, c, veh_id, px, py, mode, f);
                     ui_present();  // GraphicWin_update_2 of the rectangle
                     Buffer_copy_4(&m.bg, c, px - m.qw - m.r.left, py - m.qh - m.r.top, px - m.qw, py - m.qh, w, h);
                 }
@@ -198,8 +207,8 @@ void GAMEAPI veh_scoot(int32_t veh_id, int32_t x, int32_t y, int32_t dir, int32_
                     if (shot && *shot && f == frames / 2) {  // test aid: the screen of this frame
                         for (int32_t i = 0; i < 8; i++)
                             if (mv[i].on)
-                                veh_draw(ui_mapwin_native(MapWins[i])->canvas, veh_id, (int32_t)mv[i].pos[0],
-                                         (int32_t)mv[i].pos[1], map_win(MapWins[i]).zoom, 0x22, f);
+                                draw_unit(MapWins[i], ui_mapwin_native(MapWins[i])->canvas, veh_id,
+                                          (int32_t)mv[i].pos[0], (int32_t)mv[i].pos[1], 0x22, f);
                         ui_screenshot(g_ui_outdir + "/" + shot);
                         for (int32_t i = 0; i < 8; i++)
                             if (mv[i].on)
@@ -230,7 +239,7 @@ void GAMEAPI veh_scoot(int32_t veh_id, int32_t x, int32_t y, int32_t dir, int32_
             for (int32_t i = 0; i < 8; i++) {
                 if (!mv[i].on) continue;
                 uint8_t* win = MapWins[i];
-                veh_draw(ui_mapwin_native(win)->canvas, veh_id, mv[i].dx, mv[i].dy, map_win(win).zoom, 2, 0);
+                draw_unit(win, ui_mapwin_native(win)->canvas, veh_id, mv[i].dx, mv[i].dy, 2, 0);
                 ui_present();
             }
     }

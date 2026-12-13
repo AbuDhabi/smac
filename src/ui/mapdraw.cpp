@@ -15,6 +15,7 @@
 #include "engine/score.h"
 #include "ui/colortables.h"
 #include "ui/mapwin.h"
+#include "ui/maptopdown.h"
 #include "ui/sprites.h"
 #include "ui/texture.h"
 
@@ -242,6 +243,11 @@ void THISCALL MapWin_draw_bases(uint8_t* win, int32_t x, int32_t y, int32_t px, 
             return;
     }
     if ((opts & 0x200000) && b != BaseUpkeepDrawID) return;
+    if (MapTopdown_active(win)) {
+        MapTopdown_tile_to_point(win, x, y, &px, &py);
+        MapTopdown_draw_base(ui_mapwin_native(win)->canvas, win, b, px, py);
+        return;
+    }
     base_draw(ui_mapwin_native(win)->canvas, b, px, py, map_win(win).zoom, (opts >> 0x12) & 8);
 }
 
@@ -263,6 +269,7 @@ void THISCALL MapWin_draw_base_names(uint8_t* win) {
     Font* font = mapwin_font(win, 0);
     const int32_t viewer = CurrentPlayerFaction;
     auto in_view = [&](int32_t bx, int32_t by) {
+        if (MapTopdown_active(win)) return MapTopdown_tile_in_view(win, bx, by, 0);
         int32_t oy = map_win(win).origin_y, ox = map_win(win).origin_x;
         if (by < oy || by >= map_win(win).rows_below + map_win(win).rows_above + oy) return false;
         int32_t cols = map_win(win).cols_even + map_win(win).cols_odd, x1 = bx;

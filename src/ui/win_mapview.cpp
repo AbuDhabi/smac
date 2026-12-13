@@ -8,6 +8,7 @@
 #include "engine/ui_bridge.h"
 #include "ui/console.h"
 #include "ui/mapwin.h"
+#include "ui/maptopdown.h"
 #include "ui/win.h"
 
 void GAMEAPI draw_radius(int32_t x, int32_t y, int32_t radius, int32_t mode) {
@@ -65,6 +66,16 @@ void ui_mapwins_clear_alt(int32_t x, int32_t y) {
 }
 
 int32_t THISCALL MapWin_focus(uint8_t* win, int32_t x, int32_t y) {
+    if (MapTopdown_active(win)) {
+        // Recentred when the tile comes within two cells of the view's edge.
+        if (MapTopdown_tile_in_view(win, x, y, 2)) return 0;
+        if (!map_win(win).index) {
+            console_win(&MainConsole).cursor_shown = MapWinInVehMode == 0;
+            console_win(&MainConsole).cursor_on = 1;
+        }
+        pfncMoveMap(win, x, y, 1);
+        return 1;
+    }
     if (win == &MainConsole) {
         // The main view keeps the tile when it is inside the visible range (pfncZoomProcessing).
         if (x >= VisibleTiles.left && x < VisibleTiles.right && y >= VisibleTiles.top && y < VisibleTiles.bottom)

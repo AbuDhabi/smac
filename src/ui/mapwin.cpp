@@ -242,9 +242,37 @@ void THISCALL MapWin_clear(uint8_t* win, int32_t index) {
 
 // ---- geometry -----------------------------------------------------------------------------------
 
+namespace {
+// The label fonts of the view sized for its tiles (pfncZoomProcessing, when the zoom changes).
+void zoom_fonts(uint8_t* win) {
+    Font* f0 = mapwin_font(win, 0);
+    Font* f1 = mapwin_font(win, 1);
+    Font* f2 = mapwin_font(win, 2);
+    int32_t s = std::min(trunc_div16(map_win(win).tile_h * 5), 0xC);
+    if (f0->size != s) {
+        f0->size = s;
+        Font_init(f0, "Arial", s, 0);
+    }
+    s = std::min(trunc_div16(map_win(win).tile_h * 5), 0xC);
+    if (f2->size != s) {
+        f2->size = s;
+        Font_init(f2, "Arial", s, 2);
+    }
+    s = std::min((map_win(win).tile_h << 1) / 5, 0xC);
+    if (f1->size != s) {
+        f1->size = s;
+        Font_init(f1, "Arial", s, 1);
+    }
+}
+}  // namespace
+
 void THISCALL pfncZoomProcessing(uint8_t* win) {
-    if (ui_map_style() == MapStyle::kTopdown) {
+    if (MapTopdown_active(win)) {
         MapTopdown_zoom_processing(win);
+        if (map_win(win).zoom != map_win(win).last_zoom) {
+            map_win(win).last_zoom = map_win(win).zoom;
+            zoom_fonts(win);
+        }
         return;
     }
     map_win(win).pixel_x = 0;
@@ -323,29 +351,12 @@ void THISCALL pfncZoomProcessing(uint8_t* win) {
         if (cache)
             for (size_t i = 0; i < n->tile_cache.size(); i += 0xC) std::memset(&n->tile_cache[i], 0xFF, 9);
         map_win(win).last_zoom = zoom;
-        Font* f0 = mapwin_font(win, 0);
-        Font* f1 = mapwin_font(win, 1);
-        Font* f2 = mapwin_font(win, 2);
-        int32_t s = std::min(trunc_div16(map_win(win).tile_h * 5), 0xC);
-        if (f0->size != s) {
-            f0->size = s;
-            Font_init(f0, "Arial", s, 0);
-        }
-        s = std::min(trunc_div16(map_win(win).tile_h * 5), 0xC);
-        if (f2->size != s) {
-            f2->size = s;
-            Font_init(f2, "Arial", s, 2);
-        }
-        s = std::min((map_win(win).tile_h << 1) / 5, 0xC);
-        if (f1->size != s) {
-            f1->size = s;
-            Font_init(f1, "Arial", s, 1);
-        }
+        zoom_fonts(win);
     }
 }
 
 int32_t THISCALL pfncPtToTile(uint8_t* win, int32_t px, int32_t py, int32_t* out_x, int32_t* out_y) {
-    if (ui_map_style() == MapStyle::kTopdown) return MapTopdown_point_to_tile(win, px, py, out_x, out_y);
+    if (MapTopdown_active(win)) return MapTopdown_point_to_tile(win, px, py, out_x, out_y);
     MapWinNative* n = ui_mapwin_native(win);
     if (!n || px >= n->graphic().width || py >= -n->graphic().height) return 1;
     px -= map_win(win).pixel_x;
@@ -399,7 +410,7 @@ int32_t THISCALL pfncPtToTile(uint8_t* win, int32_t px, int32_t py, int32_t* out
 }
 
 void THISCALL pfncTileToPoint(uint8_t* win, int32_t x, int32_t y, int32_t* px, int32_t* py) {
-    if (ui_map_style() == MapStyle::kTopdown) {
+    if (MapTopdown_active(win)) {
         MapTopdown_tile_to_point(win, x, y, px, py);
         return;
     }
@@ -689,6 +700,10 @@ void THISCALL pfncDrawMap(uint8_t* win, int32_t faction_id, int32_t terrain_only
     const bool scrolling = map_win(win).scrolling != 0;
     // Every tile of the view, row by row, odd rows shifted by one column.
     auto for_each_tile = [&](int32_t margin, auto&& fn) {
+        if (MapTopdown_active(win)) {  // every cell of the square grid (no partial redraws)
+            MapTopdown_for_each(win, fn);
+            return;
+        }
         for (int32_t r = 0; r < rows; r++) {
             int32_t ty = map_win(win).origin_y + r;
             int32_t tx = map_win(win).origin_x + (r & 1);
@@ -711,13 +726,11 @@ void THISCALL pfncDrawMap(uint8_t* win, int32_t faction_id, int32_t terrain_only
                                     tpy);
         });
     }
-    if (ui_map_style() != MapStyle::kTopdown) {  // the top-down renderer draws unit/base tokens
-        for_each_tile(2, [&](int32_t tx, int32_t ty) {
-            int32_t tpx, tpy;
-            pfncTileToPoint(win, tx, ty, &tpx, &tpy);
-            MapWin_draw_vehicles(win, tx, ty, tpx, tpy - map_win(win).half_h, faction_id);
-        });
-    }
+    for_each_tile(2, [&](int32_t tx, int32_t ty) {
+        int32_t tpx, tpy;
+        pfncTileToPoint(win, tx, ty, &tpx, &tpy);
+        MapWin_draw_vehicles(win, tx, ty, tpx, tpy - map_win(win).half_h, faction_id);
+    });
     MapWin_draw_base_names(win);
     if (map_win(win).options & 0x2000) {
         for_each_tile(2, [&](int32_t tx, int32_t ty) { MapWin_gen_overlays(win, tx, ty); });
@@ -729,7 +742,7 @@ void THISCALL pfncDrawMap(uint8_t* win, int32_t faction_id, int32_t terrain_only
 void THISCALL pfncRedrawMap(uint8_t* win, int32_t flag) {
     MapWinNative* n = ui_mapwin_native(win);
     if (!n) return;
-    if (ui_map_style() == MapStyle::kTopdown) map_win(win).scrolling = 0;  // no diamond scroll math
+    if (MapTopdown_active(win)) map_win(win).scrolling = 0;  // no diamond scroll math
     Buffer* canvas = n->canvas;
     UiRect rows_rect{0, 0, 0, 0}, cols_rect{0, 0, 0, 0};  // local_64, local_44
     if (map_win(win).pixel_x || map_win(win).pixel_y) map_win(win).scrolling = 0;

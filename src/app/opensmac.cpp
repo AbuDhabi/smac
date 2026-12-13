@@ -904,6 +904,7 @@ int main(int argc, char** argv) {
             art.cell_width = m.tile_width;
             art.cell_height = m.tile_height;
             art.columns = m.tile_columns;
+            art.sheet_palette = m.tile_sheet_palette;
             if (MapTopdown_init(art)) {
                 ui_set_map_style(MapStyle::kTopdown);
                 std::fprintf(stderr, "mods: top-down tiles %s (%dx%d, %d columns)\n", art.sheet.c_str(), art.cell_width,

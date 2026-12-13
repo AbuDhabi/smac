@@ -13,6 +13,7 @@
 #include "ui/console.h"
 #include "ui/gfx.h"
 #include "ui/mapwin.h"
+#include "ui/maptopdown.h"
 #include "ui/sprites.h"
 #include "ui/win.h"
 
@@ -32,6 +33,7 @@ int32_t wrap_tile_x(int32_t x) {
 // Whether (x, y) (on the map) is in the window's tile range (the column brought next to the
 // origin across the map's wrap).
 bool in_view_range(uint8_t* win, int32_t x, int32_t y) {
+    if (MapTopdown_active(win)) return MapTopdown_tile_in_view(win, x, y, 0);
     const int32_t oy = map_win(win).origin_y, ox = map_win(win).origin_x;
     if (y < oy || y >= map_win(win).rows_below + map_win(win).rows_above + oy) return false;
     const int32_t right = map_win(win).cols_even + map_win(win).cols_odd + ox;
@@ -70,6 +72,12 @@ void for_radius_tiles(int32_t x, int32_t y, int32_t half, int32_t extra, F&& fn)
 }  // namespace
 
 int32_t THISCALL MapWin_compute_clip(uint8_t* win, int32_t x, int32_t y, int32_t radius, UiRect* out) {
+    if (MapTopdown_active(win)) {  // the square of cells within the radius
+        int32_t px, py, s = map_win(win).tile_w;
+        MapTopdown_tile_to_point(win, x, y, &px, &py);
+        UiRect r{px - radius * s, py - radius * s, px + (radius + 1) * s, py + (radius + 1) * s};
+        return intersect(out, r, *client_rect(win)) ? 1 : 0;
+    }
     UiRect r{100000, 100000, 0, 0};
     int32_t px, py;
     int32_t lx = wrap_tile_x(x - radius * 2);
@@ -134,6 +142,18 @@ void THISCALL MapWin_draw_vehicles_2(uint8_t* win, int32_t x, int32_t y, int32_t
 
 void THISCALL MapWin_gen_radius(uint8_t* win, int32_t x, int32_t y, int32_t radius, int32_t faction_id,
                                 int32_t no_terrain) {
+    if (MapTopdown_active(win)) {
+        // Square tiles never overlap: the view is redrawn inside the square around the tile (one
+        // cell wider, for the coasts and roads that depend on neighbours), labels included.
+        (void)no_terrain;
+        UiRect clip;
+        if (!MapWin_compute_clip(win, x, y, radius + 1, &clip)) return;
+        Buffer* canvas = canvas_of(win);
+        Buffer_set_clip(canvas, &clip);
+        pfncDrawMap(win, faction_id, 0);
+        Buffer_set_clip(canvas, client_rect(win));
+        return;
+    }
     Buffer* canvas = canvas_of(win);
     UiRect clip;
     if (!MapWin_compute_clip(win, x, y, radius, &clip)) return;
@@ -202,6 +222,10 @@ void THISCALL MapWin_draw_radius(uint8_t* win, int32_t x, int32_t y, int32_t rad
 }
 
 void THISCALL MapWin_draw_tile(uint8_t* win, int32_t x, int32_t y, int32_t mode) {
+    if (MapTopdown_active(win)) {
+        if (MapTopdown_tile_in_view(win, x, y, 0)) MapWin_draw_radius(win, x, y, 0, mode);
+        return;
+    }
     if (y < map_win(win).origin_y || y >= map_win(win).rows_below + map_win(win).rows_above + map_win(win).origin_y)
         return;
     const int32_t ox = map_win(win).origin_x, right = map_win(win).cols_even + map_win(win).cols_odd + ox;

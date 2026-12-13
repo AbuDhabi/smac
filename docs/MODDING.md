@@ -60,6 +60,7 @@ file=tiles.pcx             ; relative to this folder; default topdown.pcx
 width=32                   ; cell width, default 32
 height=32                  ; cell height, default 32
 columns=8                  ; optional; derived from the PCX width when omitted
+palette=game               ; game (default) or sheet, see 5.1
 ```
 
 Validation:
@@ -168,106 +169,124 @@ earlier mod's choice alone.
 
 ### 5.1 tilesheet format
 
-A mod with `map_style=topdown` must ship an 8-bit PCX organised as a grid of equal cells. Default
-cell size 32x32, default 8 columns, so the reference sheet is 256x128 with 32 cells in row-major
-order. Indices are fixed; unused cells may be blank but must exist. `columns` defaults to 8; a value
-of `0` derives it from the sheet width. `tests/data/mods/topdown-demo` is a checked-in example.
+A mod with `map_style=topdown` ships an 8-bit PCX organised as a grid of equal cells, read in
+row-major order. Defaults: 32×32 cells, 8 columns; `columns=0` derives the column count from the
+sheet width. The renderer uses cells 0..198. A sheet with fewer cells loads with a warning, and the
+missing cells are simply not drawn. `mods/classic-tiles` is the reference sheet (16×16 cells, 16
+columns); `tests/data/mods/topdown-demo` is a small, older test fixture.
 
-**Palette convention:** the engine adds the art offset 10 to every PCX pixel while decoding, so
-store *raw art indices* in the sheet as you would in the original game's art. Raw 255 becomes the
-transparent key 9; raw 0 becomes 10. The game palette (`PALETTE.PCX`, possibly replaced by a mod) is
-the only palette used for display — the tilesheet's embedded palette is read but not installed, so
-use indices 10..245 of the game palette for visible colours.
+Cells are drawn scaled to the current zoom with nearest-neighbour sampling, so pixel art stays
+sharp. Zoom levels map to square sizes of 4, 8, 12, 16, 24, 32, 40, 48 (default), 56, 64, 80, 96,
+112, 128, 144 and 160 screen pixels.
 
-| Index | Cell | Selected when |
+**Palette.** `[tiles] palette=` chooses how the sheet's pixels are read:
+
+- `game` (default): the engine adds the art offset 10 to every PCX pixel, as for the original
+  game's art, and the sheet's embedded palette is ignored. Store *raw art indices*: raw 255 is
+  transparent, other values show game palette entry `raw + 10`.
+- `sheet`: the sheet's own embedded palette is used. Each colour is matched to the nearest colour
+  in the game's current palette when loaded and again whenever the game palette changes. Raw 255 is
+  transparent. Raw 254, 253 and 252 are faction markers: they are drawn in the owning faction's
+  fill, frame and shadow colour. This is the easiest mode for new art.
+
+An unknown value warns and falls back to `game`.
+
+**Cell index table.** "Screen" directions are as seen on the top-down map (see 5.2).
+
+| Index | Cell | Notes |
 | --- | --- | --- |
-| 0 | deep ocean | ocean, elevation 0 |
-| 1 | shallow ocean | ocean, elevation 1 |
-| 2 | coastal water | ocean, elevation 2 |
-| 3 | deep-water variant | reserved |
-| 4–7 | land by rainfall | land; index `4 + ((climate & 0x18) >> 3)` |
-| 8 | xenofungus | land, `items & 0x20` |
-| 9 | sea fungus | ocean, `items & 0x20` |
-| 10 | unexplored / fog | tile not visible to the viewer (drawn instead of the whole tile) |
-| 11 | reserved | — |
-| 12 | river | `items & 0x80` |
-| 13 | road | `items & 0x4` |
-| 14 | mag tube | `items & 0x8` |
-| 15 | bonus resource | bonus present |
-| 16–23 | faction tokens | 8 factions; unit and base marker |
-| 24 | cursor / selection outline | selected tile |
-| 25–31 | reserved | — |
+| 0–2 | deep ocean, ocean, shelf | first variant |
+| 3–5 | the same, second variant | variant picked per tile to break up repetition |
+| 6–8 | arid, moist, rainy land | first variant |
+| 9–11 | the same, second variant | |
+| 12 | xenofungus on land | replaces the ground cell |
+| 13 | sea fungus | replaces the ground cell |
+| 14 | unexplored | drawn alone, nothing on top |
+| 15 | unused | |
+| 16, 17, 18 | hills, rocks, mountains | rolling terrain; rocky below / above altitude 5 |
+| 19, 20 | forest, two variants | |
+| 21–30 | farm, soil enricher, mine, solar collector, condenser, echelon mirror, borehole, sensor, bunker, airbase | |
+| 31–33 | kelp, tidal harness, mining platform | sea improvements |
+| 34–36 | nutrient, mineral, energy bonus | |
+| 37, 38, 39 | supply pod, monolith, special resource marker | |
+| 40, 41, 42 | river, road, mag tube centre | drawn when the tile links to no neighbour |
+| 43–47 | unused | |
+| 48–51 | shore toward screen up, right, down, left | on an ocean tile with land across that edge |
+| 52–55 | shore corner up-right, down-right, down-left, up-left | land only across that corner |
+| 56–59 | land corner cut, same order | on a land tile with water on both sides of the corner |
+| 60–63 | fog edge, up/right/down/left | dark fringe toward an unexplored tile |
+| 64–71 | river toward screen N, NE, E, SE, S, SW, W, NW | from the centre to that neighbour |
+| 72–79 | road, same order | |
+| 80–87 | mag tube, same order | |
+| 88–95 | unused | |
+| 96–104 | units by chassis (infantry, speeder, hovertank, foil, cruiser, needlejet, copter, gravship, missile) | |
+| 105–118 | former, colony pod, probe team, supply crawler, transport, sea former, artifact, mind worms, isle of the deep, locusts, sealurk, spore launcher, fungal tower, battle ogre | by unit or role, before the chassis |
+| 119–127 | unused | |
+| 128–130 | land base, population < 4, < 8, larger | |
+| 131–133 | sea base, same sizes | |
+| 134–159 | unused | |
+| 160–198 | font: `0`–`9`, `A`–`Z`, `-`, `*`, `/` | 3×5 art pixels at each cell's top-left |
 
-Elevation uses the existing convention: ocean is `(climate & 0xE0) < 0x60`, land is at or above it
-(`src/engine/map.h:55-56`, `src/ui/mapterrain.cpp:112`). Draw order:
+Draw order for one tile: ground, coast edges and corners, relief, river, forest, improvements,
+sensor, roads and tubes, resources (pod, monolith, bonus), territory border, fog edges, and a dark
+dither when the viewer does not see the tile this turn. Bases and units are drawn after all tiles,
+then the cursor. A unit gets a faction-coloured flag, its order letter (own units only) and a health
+bar; a base gets its population in a box. Text and flags are left out below 24-pixel squares.
 
-`base terrain → river → road/mag tube → fungus → bonus → faction token → cursor`; an unseen tile is
-replaced entirely by cell 10, so fog is not an overlay in v1.
-
-Fog uses the same visibility rule as the isometric renderer (`src/ui/mapterrain.cpp:147-159`):
-omniscient view, spectator (`f < 0`), disabled fog preference and very low zoom all show the tile;
-otherwise an unseen tile is drawn as cell 10 and no overlays or units are drawn.
+Fog uses the isometric renderer's rules: a tile the viewer never explored is cell 14 (unless the
+"no unity survey" rule shows all terrain), and a tile explored but not currently seen is dimmed.
+Improvements are drawn as the viewer last saw them.
 
 ### 5.2 Geometry
 
-SMAC tiles are stored two per row with x having the parity of y:
-`tile(x, y) = MapTiles[MapHalfX * y + (x >> 1)]` (`src/ui/mapwin.cpp:47`). The top-down renderer
-keeps this coordinate system — all engine code, input handling and saved games keep using the same
-`(x, y)` — but places tiles on a true (non-staggered) square grid. The pure arithmetic lives in
-`src/engine/mapgeom.h/.cpp` (unit-tested without the UI); `src/ui/maptopdown.cpp` fills the view from
-the `MapWin` and delegates:
+SMAC stores the map as a checkerboard: tile `(x, y)` exists when `x + y` is even, and the isometric
+renderer draws each tile as a diamond. The top-down renderer turns that diamond grid 45° so that
+every tile becomes a square in a regular grid:
 
 ```
-tile_w = tile_h = max(4, q * 4)              // q from mapwin.cpp:242; iso uses 8q x 4q
-col    = (x >> 1) - (origin_x >> 1)          // wrapped into [0, MapHalfX) for round maps
-topx   = pixel_x + col * tile_w
-topy   = pixel_y + (y - origin_y) * tile_h
+a = (x - y) / 2      screen column
+b = (x + y) / 2      screen row
 ```
 
-`pfncTileToPoint` returns the cell's top-left, matching the existing convention. The inverse
-`pfncPtToTile` finds `row = (py - pixel_y) / tile_h`, then `col = (px - pixel_x) / tile_w` (plus
-the origin column), then converts back with parity `x = 2 * (origin_col + col) + (y & 1)`, wrapping
-columns on round maps (`MapToggleFlat`, `src/ui/mapwin.cpp:37-43`). Rows are aligned — this is a
-true square grid, not a staggered/brick grid. No elevation offsets are applied in top-down mode.
+So screen right is the map's north-east `(x + 1, y - 1)`, screen down is south-east `(x + 1, y + 1)`,
+and all eight map neighbours are the eight squares around a tile. Shapes look the same as in the
+isometric view, turned by 45°, and no unit ever skips a row. On round maps a tile is drawn at the
+copy nearest the view centre. All engine code, saves and input keep the original `(x, y)`
+coordinates; only the drawing and hit testing change. Numpad keys move in screen directions: up is
+the map's north-west.
 
-`TileCorners` (`src/ui/mapwin.h:33`) must be filled by the top-down tile renderer as the square's
-TL, TR, BR, BL corners in the W, N, E, S order the rest of the code expects. This keeps the radius
-overlays and legend (`src/ui/mapwin_radius.cpp`) working without rewriting them.
+The arithmetic is in `src/engine/mapgeom.h/.cpp` and unit-tested in
+`tests/unit/test_maptopdown.cpp`. `src/ui/maptopdown.cpp` keeps a view centre and square size per
+map window. `TileCorners` is filled with the square's corners, so the radius overlays and legend
+work without changes.
 
-### 5.3 Integration points
+### 5.3 Which windows are top-down
 
-Add a small style switch, e.g. `src/ui/mapstyle.h` / `.cpp`:
-`enum class MapStyle { kIsometric, kTopdown }; void ui_set_map_style(...); MapStyle ui_map_style();`
-Defaults to isometric, set once at startup from the mods. Then dispatch at these points:
+Only the main map views (`MapWins[0..7]`) use the top-down style. The world map, the base window's
+map, the design workshop preview and the status panes keep the isometric renderer. The world map
+draws the main view's area as a turned square.
 
-| Concern | Current code | Top-down behaviour |
+Integration points, all dispatching on `MapTopdown_active(win)`:
+
+| Concern | Where | Top-down behaviour |
 | --- | --- | --- |
-| Zoom / visible range | `pfncZoomProcessing`, `src/ui/mapwin.cpp:239-335` | Same function computes square tile size, rows/cols and `VisibleTiles`; keep origin/cursor logic. |
-| Pixel ↔ tile | `pfncPtToTile` / `pfncTileToPoint`, `src/ui/mapwin.cpp:337-422` | Call top-down variants when style is active. All callers (mouse handling `src/ui/console_mouse.cpp:276,320,453`, radius code, destination lines, tutorial, etc.) are unchanged. |
-| One tile | `MapWin_gen_terrain_poly`, `src/ui/mapterrain.cpp:97` | Dispatch to `MapTopdown_gen_tile` with the same signature; preserve the `WorldMapWin` early return at line 105. |
-| Whole view | `pfncDrawMap`, `src/ui/mapwin.cpp:670-710` | Keep the tile walk; in top-down mode skip `MapWin_draw_vehicles` and let the top-down tile renderer draw faction tokens. Keep base names, overlays, legend and wars. |
-| Scrolled redraw | `pfncRedrawMap`, `src/ui/mapwin.cpp:712-835` | Force a full redraw in top-down mode (`scrolling = 0`). The canvas-shift math is specific to diamonds; full redraw is simpler and fast enough for v1. |
-| Terrain cache | `pfncMapGetCornerYOffset`, `src/ui/mapwin.cpp:426-498` | Not used by top-down drawing; leave it intact for isometric mode and mapdumps. |
-| Units / bases | `src/ui/vehdraw.cpp`, `MapWin_draw_base_names` | Drawn as faction-token cells (16–23) from the tilesheet, centred in the tile. Isometric sprite stacks are not drawn. Base *names* still use the existing label fonts. |
-| World map / minimap | `src/ui/mapdraw.cpp`, `MapWin_gen_terrain_poly` | Uses the same style, so it also shows square tiles. Reuse the same sheet at a smaller cell size; no separate art. |
-| Dumps / harness | `ui_mapdump_like`, `src/ui/mapwin.cpp:118-215` | Reference dumps are isometric. In top-down mode refuse `--like` with a clear message; plain `--dump` still writes the canvas and palette. |
+| Zoom and view size | `pfncZoomProcessing` (`src/ui/mapwin.cpp`) | Square size from the table in 5.1; fonts resized as for iso. |
+| Pixel and tile | `pfncPtToTile`, `pfncTileToPoint` | Top-down variants; callers unchanged. |
+| One tile | `MapWin_gen_terrain_poly` (`src/ui/mapterrain.cpp`) | `MapTopdown_gen_tile`. |
+| Whole view | `pfncDrawMap`, `pfncRedrawMap` | Tile walk over the visible squares; full redraw instead of shifting the canvas. |
+| Units, bases, cursor | `src/ui/vehdraw.cpp`, `src/ui/mapdraw.cpp`, `src/ui/win.cpp` | Sprites from the sheet. Base names use the normal label fonts. |
+| Unit slides | `src/ui/scoot.cpp` | Same sprites while moving. |
+| In-view checks, recentring | `src/ui/console.cpp`, `src/ui/win_mapview.cpp`, `src/ui/basewin.cpp` | `MapTopdown_tile_in_view` with a margin. |
+| Radius overlays | `src/ui/mapwin_radius.cpp` | Square clip around the centre tile. |
 
-New files: `src/ui/maptopdown.h`, `src/ui/maptopdown.cpp`, `src/ui/mapstyle.h`, `src/ui/mapstyle.cpp`,
-`src/platform/modding.h`, `src/platform/modding.cpp`, `src/engine/mapgeom.h`, `src/engine/mapgeom.cpp`,
-`tests/data/mods/topdown-demo/*`. Sources are auto-globbed by CMake (`CMakeLists.txt:56-61, 112-116,
-134`); the test target gets `OPENSMAC_SOURCE_DIR` so it can read the fixture.
+Reference map dumps (`--dump --like`) are isometric only.
 
-### 5.4 Deliberate limitations of the first renderer
+### 5.4 Limitations
 
-- Overlays are the fixed set in the index table; per-tile road *direction*, coast shape, river
-  direction and terrain transitions are not drawn. A mod can use several visually distinct cells
-  only through the listed index mapping.
-- Faction tokens are one cell per faction, not individual vehicle sprites. Stacks show one token.
-- No elevation shading or lighting; the top-down sheet is drawn as-is.
-- The style is global to all map windows and fixed for the session.
-
-These are scope choices, not format limits: the index table can grow without changing the manifest
-or the mod loader.
+- No elevation shading.
+- Stacks show the top unit only.
+- The style is fixed for the session.
+- Fixed index table; a mod cannot add cells, only redraw them.
 
 ## 6. Compatibility and verification
 
@@ -287,8 +306,8 @@ Tests included:
    allow-list, path-traversal rejection, override precedence using temporary directories, plus
    loading the checked-in sample mod. Follows the pure-logic-plus-thin-filesystem split used by
    `display` and `userdir` so the rules are testable without a game install.
-2. `tests/unit/test_maptopdown.cpp`: tile→point→tile round trips for both parities, round-map wrap
-   and pixel offsets, against `engine/mapgeom.h`.
+2. `tests/unit/test_maptopdown.cpp`: tile→point→tile round trips on flat and round maps, the seam,
+   neighbours as adjacent squares, and off-map points, against `engine/mapgeom.h`.
 3. `mods_smoke` ctest: runs the sample-mod cases of `opensmac_unit` (no game data needed). A full
    `opensmac --mods ... --shot ...` launch is not part of CI because it needs the original game's
    data files.
@@ -302,30 +321,23 @@ Tests included:
 Implemented in the order (1) discovery + manifest, (2) art-path override, (3) style switch +
 geometry, (4) tilesheet loader and tile renderer, (5) sample mod and smoke test. Possible follow-ups:
 
-- The exact appearance of the 32 cells is up to mod authors; the shipped sample is only a demo.
-- Whether to show one token per stack or a count badge. One token per faction is the v1 choice.
+- Whether to show a count badge on unit stacks.
 - Whether a runtime toggle (ini key or hotkey) is wanted once both renderers exist.
 - Whether to add PNG decoding later; it would need a palette quantiser to fit the 8-bit pipeline.
 - Whether the mod root should also be searched in the per-user directory (for read-only installs).
 - Whether to save mod identity for a startup warning in saves / network state.
 
-## 8. Bundled example: Pixelated Alpha Centauri
+## 8. Bundled example: Classic Tiles
 
-`mods/pixel-smac/` is a complete, playable first mod. It selects the top-down style, asks for
-`pixelate=2`, and ships:
+`mods/classic-tiles/` is a complete, playable mod in a low-colour, early-1990s style. All art is
+original and drawn by code; no game files are read. It ships:
 
-- `tiles.pcx` — 8×4 cells of 32×32 pixels. Base cells 0–7 are the game's own `TEXTURE.PCX`
-  terrain textures (deep/shallow/coastal water, arid, moist, rainy, forest) downscaled with
-  nearest-neighbour sampling. Cells 8–10 are the original xenofungus, sea fungus and a dark fog
-  pattern; cells 12–14 reuse the original river, road and mag-tube textures; 15–24 are the bonus
-  gem, eight faction tokens and the selection cursor.
-- `generate.py` — rebuilds `tiles.pcx` and `mod.ini` from a local SMAC/SMACX install
-  (`python3 generate.py /path/to/smac`). It reads `TEXTURE.PCX`, `PALETTE.PCX` and the faction
-  `.pcx` files, and writes the sheet in the game's own raw-index convention. Requires Python 3
-  and Pillow; the generated sheet is checked in, so the original game is not needed to play.
-- `README.md` — short description and regeneration instructions.
+- `mod.ini`: `map_style=topdown` and a 16×16 sheet with `palette=sheet`.
+- `tiles.pcx`: the 256×208 sheet, every cell of the table in 5.1.
+- `generate.py`: rebuilds the sheet (`python3 generate.py [--preview FILE.png]`). It needs
+  Python 3 and Pillow. The sheet is checked in, so Python is not needed to play.
+- `README.md`: a short description.
 
-The result is deliberately still Alpha Centauri: the original textures, palette, transparent
-index, faction colours and terrain meanings are preserved. Only the sampling (square cells instead
-of diamonds) and the screen's pixel size change. `tests/unit/test_mods.cpp` checks that the shipped
-manifest, `pixelate` key, sheet dimensions and 8-bit palette trailer stay valid.
+The mod does not use `pixelate`: the art is already low-resolution and scales in whole steps with
+the zoom. `pixelate` stays available for mods that want the whole screen in large pixels.
+`tests/unit/test_mods.cpp` checks that the manifest, sheet size and palette setting stay valid.

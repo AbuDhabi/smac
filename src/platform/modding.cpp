@@ -80,6 +80,10 @@ bool parse_manifest(const std::string& path, Mod* out, std::string* error, std::
     out->tile_width = ini_int(path, "tiles", "width", 32, 1, 512);
     out->tile_height = ini_int(path, "tiles", "height", 32, 1, 512);
     out->tile_columns = ini_int(path, "tiles", "columns", 8, 0, 256);
+    win32::GetPrivateProfileStringA("tiles", "palette", "game", buf, sizeof(buf), path.c_str());
+    std::string palette = lower(buf);
+    out->tile_sheet_palette = palette == "sheet";
+    if (palette != "sheet" && palette != "game") note(warning, "unknown [tiles] palette '" + palette + "', using game");
 
     if (out->name.empty()) {
         if (error) *error = "no [mod] name";

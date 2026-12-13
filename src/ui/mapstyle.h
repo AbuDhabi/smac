@@ -11,6 +11,10 @@ struct TopdownArt {
     int32_t cell_width = 32;
     int32_t cell_height = 32;
     int32_t columns = 8;
+    // true: the sheet's own PCX palette gives each index's colour, matched to the game palette at
+    // draw time (raw 255 transparent, 254/253/252 the faction's fill/frame/shadow colour).
+    // false: raw indices are game art indices (+10 when loaded), raw 255 transparent.
+    bool sheet_palette = false;
 };
 
 void ui_set_map_style(MapStyle style);

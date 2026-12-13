@@ -158,23 +158,23 @@ TEST_CASE("mods: bundled sample mod") {
     CHECK(fs::is_regular_file(mods::file_path(loaded.mods[0], loaded.mods[0].tiles_file)));
 }
 
-TEST_CASE("mods: shipped pixelated mod") {
+TEST_CASE("mods: shipped Classic Tiles mod") {
     fs::path root = fs::path(OPENSMAC_SOURCE_DIR) / "mods";
     mods::Loaded loaded = mods::load(root.u8string());
-    auto it = std::find_if(loaded.mods.begin(), loaded.mods.end(), [](const mods::Mod& m) {
-        return m.name == "Pixelated Alpha Centauri";
-    });
+    auto it = std::find_if(loaded.mods.begin(), loaded.mods.end(),
+                           [](const mods::Mod& m) { return m.name == "Classic Tiles"; });
     REQUIRE(it != loaded.mods.end());  // other mods in a player's mods/ folder are fine
     const mods::Mod& mod = *it;
     CHECK(mod.style == mods::Style::kTopdown);
-    CHECK(mod.pixelate == 2);
-    CHECK(loaded.pixelate == 2);
-    CHECK(mod.tile_width == 32);
-    CHECK(mod.tile_height == 32);
-    CHECK(mod.tile_columns == 8);
+    CHECK(mod.pixelate == 0);
+    CHECK(mod.tile_width == 16);
+    CHECK(mod.tile_height == 16);
+    CHECK(mod.tile_columns == 16);
+    CHECK(mod.tile_sheet_palette);
 
     fs::path dir = mod.dir;
     CHECK(fs::is_regular_file(dir / "README.md"));
+    CHECK(fs::is_regular_file(dir / "generate.py"));
     std::string sheet = mods::file_path(mod, mod.tiles_file);
     REQUIRE(fs::is_regular_file(sheet));
     std::string bytes;
@@ -183,13 +183,32 @@ TEST_CASE("mods: shipped pixelated mod") {
         bytes.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
     }
     REQUIRE(bytes.size() > 0x80 + 0x300);
-    CHECK((uint8_t)bytes[0] == 10);  // PCX 8-bit, one plane
+    CHECK((uint8_t)bytes[0] == 10);  // PCX 8-bit, one plane, with a 256-colour palette
     CHECK((uint8_t)bytes[1] == 5);
     CHECK((uint8_t)bytes[2] == 1);
     CHECK((uint8_t)bytes[3] == 8);
     auto u16 = [&](int at) { return (uint8_t)bytes[at] | ((uint8_t)bytes[at + 1] << 8); };
-    CHECK(u16(8) == 255);   // 256x128 sheet: 8 columns x 4 rows of 32x32 cells
-    CHECK(u16(10) == 127);
+    CHECK(u16(8) == 255);   // 256x208 sheet: 16 columns x 13 rows of 16x16 cells
+    CHECK(u16(10) == 207);
+    CHECK((uint8_t)bytes[bytes.size() - 0x301] == 12);  // the palette marker
+}
+
+TEST_CASE("mods: [tiles] palette") {
+    TempRoot root("palette");
+    fs::path path = root.path / "mod.ini";
+    write(path, "[mod]\nname=A\n[tiles]\npalette=Sheet\n");
+    mods::Mod m;
+    std::string error, warning;
+    REQUIRE(mods::parse_manifest(path.u8string(), &m, &error, &warning));
+    CHECK(m.tile_sheet_palette);
+    write(path, "[mod]\nname=A\n");
+    REQUIRE(mods::parse_manifest(path.u8string(), &m, &error, &warning));
+    CHECK_FALSE(m.tile_sheet_palette);
+    warning.clear();
+    write(path, "[mod]\nname=A\n[tiles]\npalette=rgb\n");
+    REQUIRE(mods::parse_manifest(path.u8string(), &m, &error, &warning));
+    CHECK_FALSE(m.tile_sheet_palette);
+    CHECK_FALSE(warning.empty());
 }
 
 TEST_CASE("mods: art paths are overridden by priority, other paths are not") {

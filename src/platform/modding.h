@@ -22,6 +22,7 @@ struct Mod {
     int32_t pixelate = 0;  // requested screen pixel scale (1..8), 0 = no opinion
     std::string tiles_file = "topdown.pcx";  // relative to dir
     int32_t tile_width = 32, tile_height = 32, tile_columns = 8;
+    bool tile_sheet_palette = false;  // [tiles] palette=sheet (default palette=game)
 };
 
 struct Loaded {

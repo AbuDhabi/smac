@@ -96,10 +96,94 @@ void rotated_quad(int32_t rot, const int32_t light[4], int32_t pts[4][2], int32_
 
 }  // namespace
 
+// Whether faction f currently sees tile (x, y) (fog of war; MapWin_gen_terrain_poly's test).
+bool MapWin_tile_seen_now(int32_t x, int32_t y, int32_t f) {
+    MAP* sq = tile(x, y);
+    const bool ocean = (sq->climate & 0xE0) < 0x60;
+    bool seen;
+    // Currently in view: a unit, base or sensor of the faction (or of a pact partner whose
+    // units it can see) within 2 tiles; the moved unit; a capable unit of the faction in a
+    // stack nearby; with Alien Crossfire a base with facility 0x29 within radius 5.
+    seen = false;
+    bool found = false;
+    for (int32_t i = 0; i < 25 && !found; i++) {
+        int32_t nx = wrap_x(TableOffsetX[i] + x), ny = TableOffsetY[i] + y;
+        if (!in_map(nx, ny)) continue;
+        if (i < 9) {
+            int32_t occ = occupant(tile(nx, ny), 3);
+            if (occ == f ||
+                (MoveTileX >= 0 && Vehs[MoveVehID].faction_id == f && MoveTileX == nx && MoveTileY == ny)) {
+                found = true;
+                break;
+            }
+            if (diplo_bits(f, occ) & 1) {
+                for (int32_t v = veh_at(nx, ny); v >= 0; v = Vehs[v].next_veh_id_stack) {
+                    if (Vehs[v].faction_id == f) {
+                        found = true;
+                        break;
+                    }
+                }
+                if (found) break;
+                if (seen) break;  // a capable unit was found in an earlier stack
+            }
+        }
+        if (is_sensor(nx, ny) && tile(nx, ny)->owner == f) {
+            found = true;
+            break;
+        }
+        if (occupant(tile(nx, ny), 1) == f) {
+            found = true;
+            break;
+        }
+        if (MoveTileX == nx && MoveTileY == ny && Vehs[MoveVehID].faction_id == f &&
+            has_abil(Vehs[MoveVehID].unit_id, 2)) {
+            int32_t triad = triad_of(MoveVehID);
+            if (triad == 2 || ocean == (triad == 1)) {
+                found = true;
+                break;
+            }
+        }
+        int32_t occ = occupant(tile(nx, ny), 2);
+        if (occ == f || (diplo_bits(occ, f) & 1)) {
+            int32_t v = veh_at(nx, ny);
+            if (v >= 0) {
+                while (Vehs[v].prev_veh_id_stack >= 0) v = Vehs[v].prev_veh_id_stack;
+                for (; v >= 0; v = Vehs[v].next_veh_id_stack) {
+                    if (Vehs[v].faction_id == f && has_abil(Vehs[v].unit_id, 2)) {
+                        int32_t triad = triad_of(v);
+                        if (triad == 2 || ocean == (triad == 1)) {
+                            seen = true;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (found) seen = true;
+    if (!seen && ExpansionEnabled) {
+        for (int32_t i = 0; i < 81; i++) {
+            int32_t ox = TableOffsetX[i], oy = TableOffsetY[i];
+            int32_t a = (oy - ox) >> 1, b = (ox + oy) >> 1;
+            if (a * a + b * b >= 0x19) continue;
+            int32_t nx = wrap_x(ox + x), ny = oy + y;
+            if (!in_map(nx, ny) || occupant(tile(nx, ny), 1) != f) continue;
+            int32_t base_id = base_at(nx, ny);
+            int32_t off, mask;
+            bitmask(0x29, &off, &mask);
+            if (reinterpret_cast<const uint8_t*>(&Bases[base_id])[0x8C + off] & (uint8_t)mask) {
+                seen = true;
+                break;
+            }
+        }
+    }
+    return seen;
+}
+
 int32_t GAMEAPI MapWin_gen_terrain_poly(Buffer* dest, uint8_t* win, int32_t zoom, int32_t faction_id, int32_t a5,
                                         int32_t options, int32_t x, int32_t y, int32_t px, int32_t py) {
     if (y < 0 || MapAreaY <= y || x < 0 || MapAreaX <= x) return 0;
-    if (ui_map_style() == MapStyle::kTopdown)
+    if (MapTopdown_active(win))
         return MapTopdown_gen_tile(dest, win, faction_id, options, zoom, x, y, px, py);
     const uint32_t opts = (uint32_t)options;
     const int32_t f = faction_id;
@@ -161,82 +245,7 @@ int32_t GAMEAPI MapWin_gen_terrain_poly(Buffer* dest, uint8_t* win, int32_t zoom
         seen = true;
         landmarks &= ~0x200000u;
     } else {
-        // Currently in view: a unit, base or sensor of the faction (or of a pact partner whose
-        // units it can see) within 2 tiles; the moved unit; a capable unit of the faction in a
-        // stack nearby; with Alien Crossfire a base with facility 0x29 within radius 5.
-        seen = false;
-        bool found = false;
-        for (int32_t i = 0; i < 25 && !found; i++) {
-            int32_t nx = wrap_x(TableOffsetX[i] + x), ny = TableOffsetY[i] + y;
-            if (!in_map(nx, ny)) continue;
-            if (i < 9) {
-                int32_t occ = occupant(tile(nx, ny), 3);
-                if (occ == f ||
-                    (MoveTileX >= 0 && Vehs[MoveVehID].faction_id == f && MoveTileX == nx && MoveTileY == ny)) {
-                    found = true;
-                    break;
-                }
-                if (diplo_bits(f, occ) & 1) {
-                    for (int32_t v = veh_at(nx, ny); v >= 0; v = Vehs[v].next_veh_id_stack) {
-                        if (Vehs[v].faction_id == f) {
-                            found = true;
-                            break;
-                        }
-                    }
-                    if (found) break;
-                    if (seen) break;  // a capable unit was found in an earlier stack
-                }
-            }
-            if (is_sensor(nx, ny) && tile(nx, ny)->owner == f) {
-                found = true;
-                break;
-            }
-            if (occupant(tile(nx, ny), 1) == f) {
-                found = true;
-                break;
-            }
-            if (MoveTileX == nx && MoveTileY == ny && Vehs[MoveVehID].faction_id == f &&
-                has_abil(Vehs[MoveVehID].unit_id, 2)) {
-                int32_t triad = triad_of(MoveVehID);
-                if (triad == 2 || ocean == (triad == 1)) {
-                    found = true;
-                    break;
-                }
-            }
-            int32_t occ = occupant(tile(nx, ny), 2);
-            if (occ == f || (diplo_bits(occ, f) & 1)) {
-                int32_t v = veh_at(nx, ny);
-                if (v >= 0) {
-                    while (Vehs[v].prev_veh_id_stack >= 0) v = Vehs[v].prev_veh_id_stack;
-                    for (; v >= 0; v = Vehs[v].next_veh_id_stack) {
-                        if (Vehs[v].faction_id == f && has_abil(Vehs[v].unit_id, 2)) {
-                            int32_t triad = triad_of(v);
-                            if (triad == 2 || ocean == (triad == 1)) {
-                                seen = true;
-                                break;
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        if (found) seen = true;
-        if (!seen && ExpansionEnabled) {
-            for (int32_t i = 0; i < 81; i++) {
-                int32_t ox = TableOffsetX[i], oy = TableOffsetY[i];
-                int32_t a = (oy - ox) >> 1, b = (ox + oy) >> 1;
-                if (a * a + b * b >= 0x19) continue;
-                int32_t nx = wrap_x(ox + x), ny = oy + y;
-                if (!in_map(nx, ny) || occupant(tile(nx, ny), 1) != f) continue;
-                int32_t base_id = base_at(nx, ny);
-                int32_t off, mask;
-                bitmask(0x29, &off, &mask);
-                if (reinterpret_cast<const uint8_t*>(&Bases[base_id])[0x8C + off] & (uint8_t)mask) {
-                    seen = true;
-                    break;
-                }
-            }
-        }
+        seen = MapWin_tile_seen_now(x, y, f);
         if (seen) landmarks &= ~0x200000u;
         else landmarks |= 0x200000;
     }
