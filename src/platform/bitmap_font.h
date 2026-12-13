@@ -1,0 +1,45 @@
+// Bitmap fonts a mod provides in place of the game's TrueType fonts ([font] in mod.ini).
+//
+// A face is a set of 1-bit glyphs of one cell height, drawn at whole multiples of its size so the
+// pixels stay square. When faces are set, the platform's font_open / font_metrics /
+// font_text_width / font_render (ui_platform.h) use them for every face name the game asks for.
+// Nothing here needs SDL, so the rules are unit-testable.
+#pragma once
+#include <array>
+#include <cstdint>
+#include <vector>
+
+#include "platform/ui_platform.h"
+
+namespace platform {
+
+struct BitmapFace {
+    int32_t height = 0;  // cell rows
+    int32_t ascent = 0;  // rows above the baseline
+    std::array<int32_t, 256> width{};  // ink columns per character (0: no glyph)
+    std::array<std::vector<uint8_t>, 256> bits;  // width * height, row-major, 1 = ink
+    int32_t space = 3;  // advance of a character without ink (space)
+};
+
+// Replaces the faces (none: the TrueType fonts are used again). Open handles stay valid.
+void set_bitmap_faces(std::vector<BitmapFace> faces);
+bool bitmap_fonts_active();
+
+// The face (index into the set faces) and scale a font of `pixels` em height is drawn with: the
+// largest cell height that is at most pixels, of the faces at their own size and of the largest
+// face at whole multiples (a smaller face is never scaled up); else the smallest face.
+struct BitmapPick {
+    int32_t face = 0, scale = 1;
+};
+BitmapPick bitmap_pick(int32_t pixels);
+
+// The font_* functions for bitmap handles (handles from bitmap_font_open are >= kBitmapHandleBase).
+constexpr int32_t kBitmapHandleBase = 0x40000000;
+int32_t bitmap_font_open(int32_t pixels, bool bold, bool underline);
+void bitmap_font_close(int32_t handle);
+bool bitmap_font_metrics(int32_t handle, FontMetrics* out);
+int32_t bitmap_font_text_width(int32_t handle, const char* text, int32_t len);
+bool bitmap_font_render(int32_t handle, const char* text, int32_t len, std::vector<uint8_t>* mask, int32_t* w,
+                        int32_t* h);
+
+}  // namespace platform

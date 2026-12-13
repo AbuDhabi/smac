@@ -171,10 +171,38 @@ TEST_CASE("mods: shipped Classic Tiles mod") {
     CHECK(mod.tile_height == 16);
     CHECK(mod.tile_columns == 16);
     CHECK(mod.tile_sheet_palette);
+    CHECK(mod.art_sheet_palette);
+    REQUIRE(mod.fonts.size() == 2);
+    CHECK(mod.fonts[0].file == "font.pcx");
+    CHECK(mod.fonts[0].ascent == 8);
+    CHECK(mod.fonts[1].file == "font_small.pcx");
+    CHECK(mod.fonts[1].ascent == 6);
+    CHECK(loaded.fonts_mod >= 0);
 
     fs::path dir = mod.dir;
     CHECK(fs::is_regular_file(dir / "README.md"));
     CHECK(fs::is_regular_file(dir / "generate.py"));
+    CHECK(fs::is_regular_file(dir / "ui.py"));
+    CHECK(fs::is_regular_file(dir / "font.py"));
+    // The interface art replaces game files: each must have the original's size, which the
+    // game's cut positions assume.
+    struct Art {
+        const char* file;
+        int w, h;
+    };
+    for (Art a : {Art{"console2_A.pcx", 1024, 257}, Art{"console_A.pcx", 800, 257}, Art{"interface.pcx", 750, 900},
+                  Art{"console_x2_a.pcx", 800, 600}, Art{"console_x_a.pcx", 800, 600}, Art{"iface_up2_A.pcx", 535, 96},
+                  Art{"iface_down2_A.pcx", 535, 96}, Art{"iface_up_A.pcx", 311, 96}, Art{"iface_down_A.pcx", 311, 96},
+                  Art{"menu.pcx", 800, 259}, Art{"menu2.pcx", 800, 259},
+                  Art{"font.pcx", 128, 160}, Art{"font_small.pcx", 64, 112}}) {
+        CAPTURE(a.file);
+        std::ifstream in(dir / a.file, std::ios::binary);
+        std::string b((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        REQUIRE(b.size() > 0x80 + 0x300);
+        auto at = [&](int o) { return (uint8_t)b[o] | ((uint8_t)b[o + 1] << 8); };
+        CHECK(at(8) - at(4) + 1 == a.w);
+        CHECK(at(10) - at(6) + 1 == a.h);
+    }
     std::string sheet = mods::file_path(mod, mod.tiles_file);
     REQUIRE(fs::is_regular_file(sheet));
     std::string bytes;
@@ -209,6 +237,19 @@ TEST_CASE("mods: [tiles] palette") {
     REQUIRE(mods::parse_manifest(path.u8string(), &m, &error, &warning));
     CHECK_FALSE(m.tile_sheet_palette);
     CHECK_FALSE(warning.empty());
+    // [font] faces: FILE:ASCENT, comma-separated; bad entries are skipped with a warning.
+    warning.clear();
+    write(path, "[mod]\nname=A\n[font]\nfaces=a.pcx:8, b.pcx:6, ../x.pcx:3, c.pcx\n");
+    REQUIRE(mods::parse_manifest(path.u8string(), &m, &error, &warning));
+    REQUIRE(m.fonts.size() == 2);
+    CHECK(m.fonts[0].file == "a.pcx");
+    CHECK(m.fonts[1].ascent == 6);
+    CHECK_FALSE(warning.empty());
+    // [art] palette is separate.
+    write(path, "[mod]\nname=A\n[art]\npalette=sheet\n");
+    REQUIRE(mods::parse_manifest(path.u8string(), &m, &error, &warning));
+    CHECK(m.art_sheet_palette);
+    CHECK_FALSE(m.tile_sheet_palette);
 }
 
 TEST_CASE("mods: art paths are overridden by priority, other paths are not") {
@@ -225,6 +266,15 @@ TEST_CASE("mods: art paths are overridden by priority, other paths are not") {
     CHECK(resolve("texture.pcx") == (high / "Texture.pcx").u8string());
     CHECK(resolve("alpha.txt") == "alpha.txt");  // relative paths stay relative when not overridden
     CHECK(resolve("saves/game.sav").find("game.sav") != std::string::npos);
+
+    // Sheet-palette mods: their files are recognised, and the unmodded path is the game's file.
+    platform::set_mod_sheet_palette_roots({high.u8string()});
+    CHECK(platform::mod_art_sheet_palette(resolve("TEXTURE.PCX").c_str()));
+    CHECK_FALSE(platform::mod_art_sheet_palette((low / "texture.pcx").u8string().c_str()));
+    char out[1024];
+    platform::resolve_path_unmodded("TEXTURE.PCX", out, sizeof(out));
+    CHECK(fs::equivalent(fs::path(out), game / "TEXTURE.PCX"));
+    platform::set_mod_sheet_palette_roots({});
 
     platform::set_mod_roots({low.u8string(), high.u8string()});
     CHECK(resolve("TEXTURE.PCX") == (low / "texture.pcx").u8string());

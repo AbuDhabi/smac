@@ -23,6 +23,16 @@ struct Mod {
     std::string tiles_file = "topdown.pcx";  // relative to dir
     int32_t tile_width = 32, tile_height = 32, tile_columns = 8;
     bool tile_sheet_palette = false;  // [tiles] palette=sheet (default palette=game)
+    // [art] palette=sheet: the mod's replacement PCX files bring their own palettes (matched to the
+    // game palette on load) and may keep pixels of the file they replace (default palette=game).
+    bool art_sheet_palette = false;
+    // [font] faces=FILE:ASCENT,...: bitmap font sheets (16 x 16 cells of the 256 cp1252
+    // characters) that replace the game's fonts, with the rows above each one's baseline.
+    struct FontFace {
+        std::string file;
+        int32_t ascent = 0;
+    };
+    std::vector<FontFace> fonts;
 };
 
 struct Loaded {
@@ -32,6 +42,7 @@ struct Loaded {
     int32_t pixelate = 1;  // highest-priority active mod's screen pixel scale
     int style_mod = -1;  // index of the mod that selected the style, or -1
     int tiles_mod = -1;  // index of the mod whose tilesheet the map uses, or -1
+    int fonts_mod = -1;  // index of the highest-priority mod with [font] faces, or -1
 };
 
 // Parses path as a mod.ini. On false, *error says why and the mod must be skipped; *warning (when

@@ -58,4 +58,10 @@ void set_builtin_file(const char* name, const char* host_path);
 // Mod folders to search before the game directory, highest priority first. Only relative art paths
 // (.pcx/.flc/.cvr/.wve/.wav, no ".." components) are redirected; other paths are unaffected.
 void set_mod_roots(const std::vector<std::string>& roots);
+// The mod folders (a subset of set_mod_roots') whose art uses its own palette ([art] palette=sheet).
+void set_mod_sheet_palette_roots(const std::vector<std::string>& roots);
+// True when host_path (a resolve_path result) is a file of such a mod.
+bool mod_art_sheet_palette(const char* host_path);
+// resolve_path without the mod folders: the file a mod's art replaces.
+const char* resolve_path_unmodded(const char* path, char* out, uint32_t out_size);
 }  // namespace platform

@@ -6,6 +6,7 @@
 // timeGetTime (SDL_GetTicks) and GDI text output (SDL_ttf, rendered without antialiasing as GDI
 // does on an 8-bit DIB). Portable to Linux, macOS and Windows; nothing X11-specific.
 #include "platform/ui_platform.h"
+#include "platform/bitmap_font.h"
 
 #include <SDL.h>
 #include <SDL_ttf.h>
@@ -719,6 +720,7 @@ const GlyphMask& glyph(const FontEntry& e, uint8_t ch) {
 }  // namespace
 
 int32_t font_open(const char* face, int32_t pixels, bool bold, bool italic, bool underline) {
+    if (bitmap_fonts_active()) return bitmap_font_open(pixels, bold, underline);  // a mod's pixel font
     std::string path = find_font_file(face, bold, italic);
     if (path.empty() || pixels <= 0) return 0;
     const std::vector<uint8_t>& bytes = font_file(path);
@@ -781,6 +783,7 @@ int32_t font_open(const char* face, int32_t pixels, bool bold, bool italic, bool
 }
 
 void font_close(int32_t handle) {
+    if (handle >= kBitmapHandleBase) return bitmap_font_close(handle);
     auto it = g_fonts.find(handle);
     if (it == g_fonts.end()) return;
     if (--it->second.refs > 0) return;
@@ -789,6 +792,7 @@ void font_close(int32_t handle) {
 }
 
 bool font_metrics(int32_t handle, FontMetrics* out) {
+    if (handle >= kBitmapHandleBase) return bitmap_font_metrics(handle, out);
     auto it = g_fonts.find(handle);
     if (it == g_fonts.end()) return false;
     const FontEntry& e = it->second;
@@ -801,6 +805,7 @@ bool font_metrics(int32_t handle, FontMetrics* out) {
 }
 
 int32_t font_text_width(int32_t handle, const char* text, int32_t len) {
+    if (handle >= kBitmapHandleBase) return bitmap_font_text_width(handle, text, len);
     auto it = g_fonts.find(handle);
     if (it == g_fonts.end() || !text) return 0;
     // GetTextExtentPoint32: the sum of the glyphs' advances, the same ones font_render places the
@@ -811,6 +816,7 @@ int32_t font_text_width(int32_t handle, const char* text, int32_t len) {
 }
 
 bool font_render(int32_t handle, const char* text, int32_t len, std::vector<uint8_t>* mask, int32_t* w, int32_t* h) {
+    if (handle >= kBitmapHandleBase) return bitmap_font_render(handle, text, len, mask, w, h);
     auto it = g_fonts.find(handle);
     *w = *h = 0;
     if (it == g_fonts.end() || !text || len <= 0) return false;

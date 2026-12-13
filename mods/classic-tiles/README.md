@@ -10,7 +10,11 @@ read or copied.
 
 - `mod.ini`: selects `map_style=topdown` and a 16×16 tilesheet with its own palette.
 - `tiles.pcx`: the generated sheet, 16 columns × 13 rows of 16×16 cells (256×208).
-- `generate.py`: rebuilds `tiles.pcx`.
+- `generate.py`: rebuilds `tiles.pcx` and, through `ui.py`, the interface art.
+- Interface art: `console2_A.pcx`, `console_A.pcx`, `console_x2_a.pcx`, `console_x_a.pcx`,
+  `interface.pcx`, `iface_up*_A.pcx`, `iface_down*_A.pcx`, `menu.pcx`, `menu2.pcx`. They replace
+  the game files of the same names and sizes.
+- `font.pcx`, `font_small.pcx`: pixel fonts that replace the game's fonts (drawn by `font.py`).
 
 ## How the map looks
 
@@ -28,6 +32,21 @@ their size grows with population.
 Only the main map views are top-down. The world map, base window and status panes keep the
 isometric renderer.
 
+## Interface
+
+The main screen's console, the panes, popups, menus and buttons keep the game's own look (mottled
+gunmetal, dark navy panes, red, orange and blue bars) but are redrawn as low-colour
+pixel art: each art pixel is a 2×2 block, the game's scanlined surfaces
+are solid colours (the scanlines darken them), edges are simple bevels. The
+game's icons, portraits and pictures are kept: the interface files set `[art] palette=sheet`, and
+palette index 254 in them keeps the original game pixel, so only the frames and backgrounds change.
+Screens with their own full-screen art (the main menu, reports, diplomacy) are not restyled.
+
+## Font
+
+All text uses the mod's own pixel font: 5 x 7 capitals with lower case, and a 3 x 5 capitals-only
+face for the smallest text. Large text (titles) is the same font at 2x or 3x.
+
 ## Palette
 
 The sheet sets `palette=sheet` in `[tiles]`. The engine matches each sheet colour to the nearest
@@ -38,7 +57,7 @@ Index 255 is transparent.
 ## Regenerating
 
 ```sh
-python3 generate.py                     # writes tiles.pcx
+python3 generate.py                     # writes tiles.pcx, the interface art and the fonts
 python3 generate.py --preview sheet.png # also writes a 4× PNG preview
 ```
 

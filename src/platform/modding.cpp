@@ -84,6 +84,26 @@ bool parse_manifest(const std::string& path, Mod* out, std::string* error, std::
     std::string palette = lower(buf);
     out->tile_sheet_palette = palette == "sheet";
     if (palette != "sheet" && palette != "game") note(warning, "unknown [tiles] palette '" + palette + "', using game");
+    win32::GetPrivateProfileStringA("art", "palette", "game", buf, sizeof(buf), path.c_str());
+    palette = lower(buf);
+    out->art_sheet_palette = palette == "sheet";
+    if (palette != "sheet" && palette != "game") note(warning, "unknown [art] palette '" + palette + "', using game");
+    win32::GetPrivateProfileStringA("font", "faces", "", buf, sizeof(buf), path.c_str());
+    for (std::string list = buf; !list.empty();) {
+        size_t comma = list.find(',');
+        std::string item = list.substr(0, comma);
+        list = comma == std::string::npos ? "" : list.substr(comma + 1);
+        while (!item.empty() && item.front() == ' ') item.erase(0, 1);
+        while (!item.empty() && item.back() == ' ') item.pop_back();
+        size_t colon = item.rfind(':');
+        Mod::FontFace face;
+        face.file = item.substr(0, colon);
+        face.ascent = colon == std::string::npos ? 0 : std::atoi(item.c_str() + colon + 1);
+        if (face.file.empty() || face.file.find("..") != std::string::npos || face.file[0] == '/' || face.ascent <= 0)
+            note(warning, "bad [font] face '" + item + "' (FILE:ASCENT inside the mod folder), ignored");
+        else
+            out->fonts.push_back(face);
+    }
 
     if (out->name.empty()) {
         if (error) *error = "no [mod] name";
@@ -153,6 +173,7 @@ Loaded load(const std::string& root) {
         // The highest-priority mod that asks for a pixel scale wins; a mod with no opinion leaves
         // an earlier mod's choice alone.
         if (m.pixelate > 0) result.pixelate = m.pixelate;
+        if (!m.fonts.empty()) result.fonts_mod = index;
         if (m.style == Style::kTopdown && result.style_mod < 0) {
             result.style = Style::kTopdown;
             result.style_mod = index;

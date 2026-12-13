@@ -12,6 +12,7 @@
 #include "engine/ui_bridge.h"
 #include "platform/ui_platform.h"
 #include "platform/win32.h"
+#include "ui/colortables.h"
 
 Palette GamePalette;
 
@@ -204,6 +205,47 @@ int32_t THISCALL Buffer_init(Buffer* self, int32_t width, int32_t height, int32_
     return 0;
 }
 
+namespace {
+// A mod's replacement art with its own palette ([art] palette=sheet; only game art the mod replaces,
+// requested by its relative name, not the mod's own files such as its tilesheet): every pixel becomes the game
+// colour nearest its colour in the file's palette. Raw 255 stays transparent (the key the loader
+// makes of it); raw 254 keeps the pixel of the file the mod replaces, so a mod can restyle part of
+// a sheet. The game's colours (GamePalette) must be loaded first.
+void match_mod_palette(Buffer* self, const uint8_t* file_palette, const char* name, int32_t offset, int32_t count) {
+    uint8_t map[256];
+    for (int32_t i = 0; i < 256; i++)
+        map[i] = (uint8_t)Palette_get_nearest_palette_index(&GamePalette, file_palette[i * 3], file_palette[i * 3 + 1],
+                                                            file_palette[i * 3 + 2], 1);
+    map[255] = (uint8_t)(255 + offset);
+    Buffer original;
+    Buffer_ctor(&original);
+    bool keep = false;
+    for (uint8_t p : self->storage)
+        if ((uint8_t)(p - offset) == 254) keep = true;
+    if (keep) {
+        char path[1024];
+        platform::resolve_path_unmodded(name, path, sizeof(path));
+        uint32_t size = 0;
+        if (uint8_t* data = win32::read_file(path, &size)) {
+            Buffer_load_pcx_2(&original, data, (int32_t)size, nullptr, offset, count);
+            win32::free_file(data);
+        }
+        if (original.width != self->width || original.height != self->height) {
+            std::fprintf(stderr, "mods: %s keeps pixels of an original of another size; drawn transparent\n", name);
+            original.storage.clear();
+        }
+    }
+    for (int32_t y = 0; y < self->height; y++) {
+        uint8_t* row = self->data + (size_t)y * self->stride;
+        for (int32_t x = 0; x < self->width; x++) {
+            uint8_t raw = (uint8_t)(row[x] - offset);
+            if (raw != 254) row[x] = map[raw];
+            else row[x] = original.storage.empty() ? map[255] : original.data[(size_t)y * original.stride + x];
+        }
+    }
+}
+}  // namespace
+
 int32_t THISCALL Buffer_load_pcx(Buffer* self, const char* file, Palette* pal, int32_t offset, int32_t count) {
     if (!file) return 3;
     std::string name = file;
@@ -216,6 +258,8 @@ int32_t THISCALL Buffer_load_pcx(Buffer* self, const char* file, Palette* pal, i
     uint8_t* data = win32::read_file(resolved, &size);
     if (!data) return 6;
     int32_t r = Buffer_load_pcx_2(self, data, (int32_t)size, pal, offset, count);
+    if (r == 0 && !pal && size >= 0x300 && name[0] != '/' && platform::mod_art_sheet_palette(resolved))
+        match_mod_palette(self, data + size - 0x300, name.c_str(), offset, count);
     win32::free_file(data);
     return r;
 }

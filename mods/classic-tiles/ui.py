@@ -1,0 +1,481 @@
+"""Draws the Classic Tiles mod's interface art: the main screen's console, its buttons, and the box
+and button art of popups, menus and panes.
+
+The look follows the game's own interface (a mottled gunmetal console, dark navy panes, red / orange / blue bars), redrawn as low-colour 16-bit-era pixel art to match the map:
+every art pixel is a 2x2 block of screen pixels, surfaces are ordered-dithered, edges are 1-pixel
+bevels. Every pixel is drawn here from code.
+
+Called by generate.py. The files replace game art of the same name and size (mod.ini:
+[art] palette=sheet): palette index 255 is transparent and 254 keeps the pixel of the original
+file, so a sheet that is only partly restyled (interface.pcx, console_x2_a.pcx, menu.pcx) keeps the
+game's icons and pictures. The cut positions are those of the game's code (src/ui/popup.cpp,
+console_frame.cpp, slide.cpp, menu.cpp).
+"""
+import math
+from pathlib import Path
+
+from PIL import Image
+
+KEEP, CLEAR = 'keep', 'clear'
+K = 2  # screen pixels per art pixel
+
+C = {
+    # gunmetal, from the outline to the highlight, and its rusty mottling
+    'm0': (12, 18, 16), 'm1': (36, 48, 42), 'm2': (60, 76, 66), 'm3': (88, 106, 90), 'm4': (134, 152, 128),
+    'mr': (82, 74, 50), 'mr2': (112, 96, 60),
+    # navy panes and their blue lines
+    'n0': (4, 8, 18), 'n1': (12, 20, 38), 'n2': (22, 36, 62),
+    'b1': (36, 64, 104), 'b2': (70, 120, 170), 'b3': (150, 196, 230),
+    # teal caption backs, cyan lamps
+    't0': (10, 34, 40), 't1': (18, 54, 62), 'c1': (40, 150, 160), 'c2': (150, 240, 236),
+    # menu rows
+    'p0': (18, 30, 56), 'p1': (34, 54, 92), 'p2': (64, 98, 150), 'pm': (88, 124, 180), 'p3': (120, 160, 210),
+    # bars and tabs
+    'red_d': (80, 14, 10), 'red': (150, 32, 20), 'red_l': (220, 80, 48),
+    'org_d': (100, 44, 8), 'org': (196, 100, 20), 'org_l': (248, 168, 64),
+    'grn_d': (22, 50, 22), 'grn': (56, 104, 40), 'grn_l': (120, 170, 70),
+    'gry_d': (54, 58, 58), 'gry': (150, 156, 152), 'gry_l': (216, 222, 214),
+    'black': (0, 0, 0),
+}
+
+BAYER = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]
+
+
+class Art:
+    """An image of colour names, CLEAR or KEEP."""
+
+    def __init__(self, w, h, fill=CLEAR):
+        self.w, self.h = w, h
+        self.p = [[fill] * w for _ in range(h)]
+
+    def set(self, x, y, c):
+        if 0 <= x < self.w and 0 <= y < self.h:
+            self.p[y][x] = c
+
+    def get(self, x, y):
+        return self.p[y][x] if 0 <= x < self.w and 0 <= y < self.h else CLEAR
+
+    def rect(self, x0, y0, x1, y1, c):
+        """Fills x0..x1-1, y0..y1-1 (screen pixels)."""
+        for y in range(max(0, y0), min(self.h, y1)):
+            row = self.p[y]
+            for x in range(max(0, x0), min(self.w, x1)):
+                row[x] = c
+
+    def dot(self, ax, ay, c):
+        """One art pixel on the global 2x2 grid."""
+        self.rect(ax * K, ay * K, ax * K + K, ay * K + K, c)
+
+    def save(self, path):
+        names = sorted({c for row in self.p for c in row if c not in (KEEP, CLEAR)})
+        assert len(names) <= 254
+        index = {n: i for i, n in enumerate(names)}
+        index[KEEP], index[CLEAR] = 254, 255
+        img = Image.new('P', (self.w, self.h), 255)
+        pal = []
+        for n in names:
+            pal += C[n]
+        pal += [0, 0, 0] * (256 - len(names))
+        pal[254 * 3:256 * 3] = [255, 0, 255, 255, 0, 255]
+        img.putpalette(pal)
+        img.putdata([index[c] for row in self.p for c in row])
+        img.save(path)
+        return img
+
+
+def dither(ax, ay, amount):
+    """True for a fraction `amount` (0..1) of art pixels, in a 4x4 ordered pattern."""
+    return BAYER[ay % 4][ax % 4] < amount * 16
+
+
+def metal_at(ax, ay, seed=0):
+    """The console's mottled gunmetal at art pixel (ax, ay)."""
+    v = (math.sin(ax * 0.21 + ay * 0.13 + seed) + math.sin(ax * 0.057 - ay * 0.19 + 1.3 + seed * 2)
+         + 0.6 * math.sin(ax * 0.71 + ay * 0.47 + seed * 3)) / 2.6
+    if v > 0.25 and dither(ax, ay, min(1.0, (v - 0.25) * 2.5)):
+        return 'm3'
+    if v < -0.35 and dither(ax, ay, min(1.0, (-v - 0.35) * 2.0)):
+        return 'mr' if v > -0.6 or not dither(ax + 1, ay + 2, 0.4) else 'mr2'
+    return 'm2'
+
+
+# ---- shapes on the art grid -----------------------------------------------------------------------
+
+
+class Shape:
+    """A set of art pixels, drawn as one bevelled gunmetal piece: a dark outline, a light edge
+    facing up and left, a dark one facing down and right, and the mottled metal inside."""
+
+    def __init__(self):
+        self.cells = set()
+
+    def rect(self, ax0, ay0, ax1, ay1):
+        for ay in range(ay0, ay1):
+            for ax in range(ax0, ax1):
+                self.cells.add((ax, ay))
+        return self
+
+    def cut(self, ax0, ay0, ax1, ay1):
+        for ay in range(ay0, ay1):
+            for ax in range(ax0, ax1):
+                self.cells.discard((ax, ay))
+        return self
+
+    def draw(self, a, seed=0, outline='m0', light='m4', dark='m1', fill=None):
+        cells = self.cells
+        for (ax, ay) in cells:
+            out = lambda dx, dy: (ax + dx, ay + dy) not in cells
+            if out(1, 0) or out(-1, 0) or out(0, 1) or out(0, -1):
+                c = outline
+            elif out(0, -2) or out(-2, 0):
+                c = light
+            elif out(0, 2) or out(2, 0):
+                c = dark
+            else:
+                c = fill or metal_at(ax, ay, seed)
+            a.dot(ax, ay, c)
+
+
+def rivet(a, ax, ay):
+    a.dot(ax, ay, 'm4')
+    a.dot(ax + 1, ay, 'm3')
+    a.dot(ax, ay + 1, 'm3')
+    a.dot(ax + 1, ay + 1, 'm0')
+
+
+def recess(a, ax0, ay0, ax1, ay1, inside='n0'):
+    """A dark slot sunk into the metal: shadow above and left, light below and right."""
+    for ax in range(ax0, ax1):
+        a.dot(ax, ay0, 'm0')
+        a.dot(ax, ay1 - 1, 'm4')
+    for ay in range(ay0, ay1):
+        a.dot(ax0, ay, 'm0')
+        a.dot(ax1 - 1, ay, 'm4')
+    for ay in range(ay0 + 1, ay1 - 1):
+        for ax in range(ax0 + 1, ax1 - 1):
+            a.dot(ax, ay, inside)
+
+
+def lamp(a, ax, ay, n):
+    for i in range(n):
+        a.dot(ax + i, ay, 'c2' if i in (0, n - 1) else 'c1')
+
+
+def mix(base, line):
+    """The game's scanlined surfaces as one solid colour: the base darkened halfway to its line."""
+    name = base + '/' + line
+    C.setdefault(name, tuple((p + q) // 2 for p, q in zip(C[base], C[line])))
+    return name
+
+
+def scanlines(a, x0, y0, x1, y1, base, line, oy=0):
+    """What the game draws as a fill with a darker line every other row, as one solid colour."""
+    a.rect(x0, y0, x1, y1, mix(base, line))
+
+
+# ---- the main interface console (console2_A.pcx, console_A.pcx) ------------------------------------
+
+
+def console(w):
+    """Opaque where the game's console is: housings at both top corners holding the MENU and
+    COMMLINK buttons, clamps and a rail along the top, the beam, the surround of the info pane and
+    the screen's sides and bottom. The panes stay transparent (the game fills them with box 9)."""
+    a = Art(w, 257)
+    aw = w // K
+    wide = w == 1024
+    # Art-pixel geometry (screen / 2).
+    info = (122, 28, 390, 95) if wide else (122, 28, 279, 94)
+    opening = (130, 33, 382, 86) if wide else (131, 33, 270, 86)
+    strip = (384, 94, 390, 126) if wide else (272, 94, 279, 126)
+
+    # Top housings: a stepped slope on the inner side.
+    for side in (0, 1):
+        s = Shape()
+        for ay in range(1, 23):
+            reach = 70 + max(0, ay - 5) // 2 * 1 + (4 if ay > 14 else 0)
+            x0, x1 = (0, reach) if side == 0 else (aw - reach, aw)
+            s.rect(x0, ay, x1, ay + 1)
+        s.draw(a, seed=side * 5)
+        # The button slot, rivets and lamps.
+        if side == 0:
+            recess(a, 4, 8, 61, 19)
+            for rx in (2, 64):
+                rivet(a, rx, 4)
+            lamp(a, 20, 4, 12)
+        else:
+            recess(a, aw - 61, 9, aw - 4, 20)
+            for rx in (aw - 4, aw - 66):
+                rivet(a, rx, 4)
+            lamp(a, aw - 32, 4, 12)
+    # Clamps on the beam.
+    for cx in ((89, 108) if wide else (88, 105)), ((aw - 108, aw - 89) if wide else (aw - 105, aw - 88)):
+        s = Shape().rect(cx[0] + 2, 10, cx[1] - 2, 23).rect(cx[0], 14, cx[1], 23)
+        s.draw(a, seed=7)
+        recess(a, cx[0] + 4, 15, cx[1] - 4, 19, 'n0')
+        a.dot(cx[0] + 5, 16, 'c1')
+    # The rail with its posts and the centre handle.
+    r0, r1 = (141, 371) if wide else (139, 261)
+    Shape().rect(r0, 17, r1, 23).draw(a, seed=3, fill='m2')
+    mid = (r0 + r1) // 2
+    posts = (r0 + 2, r0 + 24, r1 - 34, r1 - 12)
+    for px in posts:
+        Shape().rect(px, 14, px + 10, 23).draw(a, seed=4)
+        rivet(a, px + 4, 17)
+    h = Shape().rect(mid - 18, 18, mid + 18, 23).rect(mid - 14, 15, mid + 14, 18).cut(mid - 10, 18, mid + 10, 20)
+    h.draw(a, seed=9)
+    # Beam, sides, bottom.
+    Shape().rect(0, 22, aw, 29).draw(a, seed=1)
+    for rx in range(6, aw - 6, 40):
+        rivet(a, rx, 24)
+    Shape().rect(0, 28, 3, 129).draw(a, seed=2)
+    Shape().rect(aw - 3, 28, aw, 129).draw(a, seed=2)
+    Shape().rect(0, 125, aw, 129).draw(a, seed=6)
+    # The info pane's surround, with its opening and the strip right of the stack row.
+    s = Shape().rect(*info).rect(*strip).cut(*opening)
+    s.draw(a, seed=8)
+    for ax in range(opening[0] - 1, opening[2] + 1):
+        a.dot(ax, opening[1] - 1, 'm0')
+        a.dot(ax, opening[3], 'm4')
+    for ay in range(opening[1] - 1, opening[3] + 1):
+        a.dot(opening[0] - 1, ay, 'm0')
+        a.dot(opening[2], ay, 'm4')
+    a.rect(opening[0] * K, opening[1] * K, opening[2] * K, opening[3] * K, CLEAR)
+    # A coiled cable down the surround's left side.
+    for k in range(8):
+        y = 24 + k * 3
+        for ax, c in ((120, 'm0'), (121, 'b1'), (122, 'b2'), (123, 'b1'), (124, 'm0')):
+            a.dot(ax, y, c)
+        a.dot(121, y + 1, 'm0')
+        a.dot(123, y + 1, 'n0')
+    # Keep the pane edges exact: the game's panes start right at these columns and rows.
+    return a
+
+
+# ---- interface.pcx: boxes, the large popup frame, button bars --------------------------------------
+
+
+def box_cell(a, x0, y0, kind, fill, line, round_corners=True):
+    """One 38x38 box cell (popup.cpp's cuts: 6-pixel corners and edges around a 24x24 centre).
+    Edges tile along their length, so nothing changes along them."""
+    s = 38
+    if kind == 'outline':
+        a.rect(x0, y0, x0 + s, y0 + s, CLEAR)
+    else:
+        a.rect(x0, y0, x0 + s, y0 + s, fill)
+        if kind == 'panel':
+            scanlines(a, x0 + 2, y0 + 2, x0 + s - 2, y0 + s - 2, fill, 'n0', oy=y0)
+        elif kind == 'flat':
+            a.rect(x0 + 2, y0 + 2, x0 + s - 2, y0 + 4, line[2])  # a lighter top
+            a.rect(x0 + 2, y0 + s - 4, x0 + s - 2, y0 + s - 2, line[3])
+    outer, bright = line[0], line[1]
+    a.rect(x0, y0, x0 + s, y0 + 2, outer)
+    a.rect(x0, y0 + s - 2, x0 + s, y0 + s, outer)
+    a.rect(x0, y0, x0 + 2, y0 + s, outer)
+    a.rect(x0 + s - 2, y0, x0 + s, y0 + s, outer)
+    a.rect(x0 + 2, y0 + 2, x0 + s - 2, y0 + 4, bright) if kind != 'flat' else None
+    if kind != 'flat':
+        a.rect(x0 + 2, y0 + 2, x0 + 4, y0 + s - 2, bright)
+        a.rect(x0 + 2, y0 + s - 4, x0 + s - 2, y0 + s - 2, line[2])
+        a.rect(x0 + s - 4, y0 + 2, x0 + s - 2, y0 + s - 2, line[2])
+    if round_corners:
+        for cx, cy in ((x0, y0), (x0 + s - 2, y0), (x0, y0 + s - 2), (x0 + s - 2, y0 + s - 2)):
+            a.rect(cx, cy, cx + 2, cy + 2, CLEAR)
+
+
+NAVY = ('panel', 'n1', ('n0', 'b2', 'b1'))
+OUTLINE = ('outline', None, ('n0', 'b2', 'b1'))
+METAL_OUTLINE = ('outline', None, ('m0', 'm4', 'm1'))
+
+
+def flat(face, light, dark):
+    return ('flat', face, ('n0', light, light, dark))
+
+
+# Per box row (popup.cpp: 17 rows of three, cells 0x27 apart from (1, 0xE5)).
+BOX_ROWS = [
+    [NAVY] * 3,  # 0: boxes with misc
+    [OUTLINE] * 3,  # 1: outlines of several boxes
+    [('panel', 'n1', ('n0', 'c1', 't0'))] * 3,  # 2: caption boxes
+    [NAVY] * 3,  # 3: boxes with square corners (box 9: the main panes' background)
+    [METAL_OUTLINE] * 3,  # 4: around the governor buttons
+    [OUTLINE] * 3,  # 5: square enclosure (base window terrain)
+    [NAVY] * 3,  # 6: main interface misc box
+    [METAL_OUTLINE] * 3,  # 7: main interface enclosure
+    [NAVY] * 3,  # 8: main interface back boxes
+    [flat('p2', 'p3', 'p1'), flat('pm', 'p3', 'p2'), flat('p3', 'b3', 'p2')],  # 9: popup item backs
+    [flat('red', 'red_l', 'red_d'), flat('grn', 'grn_l', 'grn_d'), flat('org', 'org_l', 'org_d')],  # 10: council
+    [NAVY] * 3,  # 11: 3D interface outline
+    [flat('grn', 'grn_l', 'grn_d')] * 2 + [flat('grn_d', 'grn', 'n0')],  # 12: explore
+    [flat('gry', 'gry_l', 'gry_d')] * 2 + [flat('gry_d', 'gry', 'n0')],  # 13: discover
+    [flat('org', 'org_l', 'org_d')] * 2 + [flat('org_d', 'org', 'n0')],  # 14: build
+    [flat('red', 'red_l', 'red_d')] * 2 + [flat('red_d', 'red', 'n0')],  # 15: conquer
+    [flat('grn_d', 'grn', 'n0'), flat('grn', 'grn_l', 'grn_d'), flat('grn_l', 'gry_l', 'grn')],  # 16
+]
+
+
+def large_frame(a, x0, y0):
+    """The tutorial / interface popups' frame: 3 x 3 cells of 61 x 44, 62 / 45 apart. The edges
+    are tiled, so the metal frame has no texture along them, and the inside is solid navy."""
+    W, H = 61 * 3, 44 * 3
+    big = Art(W, H)
+    scanlines(big, 0, 0, W, H, 'n1', 'n0')
+    bands = ['m0', 'm4', 'm3', 'm2', 'm1', 'm0']  # 2 pixels each: a 12-pixel metal frame
+    for i, c in enumerate(bands):
+        lo = {'m4': 'm1', 'm3': 'm2'}.get(c, c)
+        t = i * 2
+        big.rect(t, t, W - t, t + 2, c)
+        big.rect(t, t, t + 2, H - t, c)
+        big.rect(t, H - t - 2, W - t, H - t, lo)
+        big.rect(W - t - 2, t, W - t, H - t, lo)
+    # The inner blue line, and bolts at the corners.
+    t = 12
+    big.rect(t, t, W - t, t + 2, 'b2')
+    big.rect(t, t, t + 2, H - t, 'b2')
+    big.rect(t, H - t - 2, W - t, H - t, 'b1')
+    big.rect(W - t - 2, t, W - t, H - t, 'b1')
+    for cx, cy in ((2, 2), (W - 10, 2), (2, H - 10), (W - 10, H - 10)):
+        big.rect(cx, cy, cx + 8, cy + 8, 'm3')
+        big.rect(cx, cy, cx + 8, cy + 2, 'm4')
+        big.rect(cx, cy, cx + 2, cy + 8, 'm4')
+        big.rect(cx, cy + 6, cx + 8, cy + 8, 'm1')
+        big.rect(cx + 6, cy, cx + 8, cy + 8, 'm1')
+        big.rect(cx + 3, cy + 3, cx + 5, cy + 5, 'c1')
+    for j in range(3):
+        for i in range(3):
+            for y in range(44):
+                for x in range(61):
+                    a.set(x0 + i * 62 + x, y0 + j * 45 + y, big.p[j * 44 + y][i * 61 + x])
+
+
+def bar(a, x0, x1, y, h, face, light, dark, line, pressed=False):
+    """A bar, the game's stripes as one solid darker colour, with a 2-pixel bevel."""
+    hi, lo = (dark, light) if pressed else (light, dark)
+    for yy in range(y, y + h):
+        a.rect(x0, yy, x1, yy + 1, mix(face, line))
+    a.rect(x0, y, x1, y + 1, 'n0')
+    a.rect(x0, y + h - 1, x1, y + h, 'n0')
+    a.rect(x0, y + 1, x1, y + 3, hi)
+    a.rect(x0, y + h - 3, x1, y + h - 1, lo)
+
+
+# The bars' rows keep the game's lightness: in each group of three the first is the darkest, and
+# the light blue last row carries black text (the base window's selected tabs).
+BARS = [('red_d', 'red', 'n0'), ('red', 'red_l', 'red_d'), ('red_l', 'org_l', 'red'),
+        ('org_d', 'org', 'n0'), ('org', 'org_l', 'org_d'), ('org_l', 'gry_l', 'org'),
+        ('p2', 'p3', 'p1'), ('pm', 'b3', 'p2'), ('p3', 'b3', 'p2')]
+
+
+def interface():
+    a = Art(750, 900, KEEP)
+    for r, row in enumerate(BOX_ROWS):
+        for c, (kind, fill, line) in enumerate(row):
+            box_cell(a, 1 + 0x27 * c, 0xE5 + 0x27 * r, kind, fill, line, round_corners=r != 3)
+    large_frame(a, 0x128, 0x2C7)
+    # Button bars (popup.cpp): 3-pixel caps at 0x40 / 0x88 and a tiled 0x43-wide middle at 0x44.
+    for row, (face, light, dark) in enumerate(BARS):
+        y = 1 + 0x15 * row
+        line = {'red': 'red_d', 'red_l': 'red', 'red_d': 'n0', 'org_d': 'n0', 'org': 'org_d', 'org_l': 'org',
+                'p2': 'p1', 'pm': 'p2', 'p3': 'p2'}[face]
+        for x0, x1 in ((0x40, 0x43), (0x44, 0x87), (0x88, 0x8B)):
+            bar(a, x0, x1, y, 0x14, face, light, dark, line)
+        a.rect(0x40, y, 0x41, y + 0x14, 'n0')
+        a.rect(0x41, y + 1, 0x43, y + 0x13, light)
+        a.rect(0x8A, y, 0x8B, y + 0x14, 'n0')
+        a.rect(0x88, y + 1, 0x8A, y + 0x13, dark)
+    return a
+
+
+# ---- console_x2_a.pcx / console_x_a.pcx: MENU / COMMLINK bars, the slide arms, the scroll rail ----
+
+
+def console_x(small):
+    a = Art(800, 600, KEEP)
+    # The buttons' three states (console_frame.cpp: 0x6A x 14 at (1, 0xD9 + 15 i)).
+    for i, (face, light, dark, line) in enumerate((('org_d', 'org', 'n0', 'red_d'), ('org', 'org_l', 'org_d', 'org_d'),
+                                                   ('red_d', 'org_d', 'n0', 'n0'))):
+        y = 0xD9 + 15 * i
+        bar(a, 1, 1 + 0x6A, y, 14, face, light, dark, line, pressed=i == 2)
+        a.rect(1, y, 2, y + 14, 'n0')
+        a.rect(0x6A, y, 0x6B, y + 14, 'n0')
+    # The arms beside full-screen windows (slide.cpp): four posts, 0x211 high from y 1.
+    xs = (0x2AB, 699, 0x2C4, 0x2CD) if small else (0x2C9, 0x2D9, 0x2E2, 0x2EB)
+    for k, (x, w) in enumerate(zip(xs, (15, 8, 8, 15))):
+        for y in range(1, 1 + 0x211):
+            for xx in range(x, x + w):
+                a.set(xx, y, metal_at(xx // K, y // K, k))
+        a.rect(x, 1, x + 1, 1 + 0x211, 'm0')
+        a.rect(x + w - 1, 1, x + w, 1 + 0x211, 'm0')
+        a.rect(x + 1, 1, x + 3, 1 + 0x211, 'm4')
+        a.rect(x + w - 3, 1, x + w - 1, 1 + 0x211, 'm1')
+        if w > 8:
+            for y in range(24, 0x211, 48):
+                a.rect(x + 5, y, x + 9, y + 4, 'm4')
+                a.rect(x + 7, y + 2, x + 9, y + 4, 'm0')
+    # The scroll rail (slide.cpp kRailY / kRailH, 0x20 wide at x 1): top cap, middle, bottom cap,
+    # below. A cyan-lit track in a metal channel; the middle and below parts tile vertically.
+    for y0, h, part in ((0x117, 0x1A, 'top'), (0x132, 0x22, 'mid'), (0x155, 0x19, 'bottom'), (0x16F, 0x22, 'below')):
+        a.rect(1, y0, 0x21, y0 + h, 'm2')
+        a.rect(1, y0, 2, y0 + h, 'm0')
+        a.rect(0x20, y0, 0x21, y0 + h, 'm0')
+        a.rect(2, y0, 4, y0 + h, 'm4')
+        a.rect(0x1E, y0, 0x20, y0 + h, 'm1')
+        if part != 'below':
+            a.rect(12, y0, 22, y0 + h, 'n0')
+            a.rect(16, y0, 18, y0 + h, 'c1')
+        if part == 'top':
+            a.rect(1, y0, 0x21, y0 + 1, 'm0')
+            a.rect(2, y0 + 1, 0x20, y0 + 3, 'm4')
+            a.rect(12, y0 + 3, 22, y0 + 7, 'm3')
+        if part == 'bottom':
+            a.rect(1, y0 + h - 1, 0x21, y0 + h, 'm0')
+            a.rect(12, y0 + h - 7, 22, y0 + h - 1, 'm1')
+    return a
+
+
+# ---- iface_up / iface_down: the info pane's slid-down states ----------------------------------------
+
+
+def iface(w, up):
+    a = Art(w, 96, 'n0')
+    bar0 = 6 if up else 38  # art rows of the metal bar (12..28 or 76..92 on screen)
+    aw = w // K + 1
+    Shape().rect(0, bar0, aw, bar0 + 8).rect(aw - 7, 0, aw, 48).draw(a, seed=up)
+    Shape().rect(0, 46, aw, 48).draw(a, seed=2)
+    a.rect(0, 0, 2, 96, 'm0')
+    return a
+
+
+# ---- menu.pcx / menu2.pcx: the menu column's buttons (menu.cpp) ------------------------------------
+
+
+def menu(small):
+    a = Art(800, 259, KEEP)
+    w = 0x8A if small else 0x8B
+    a.rect(1, 1, 1 + w, 7, 'm2')
+    a.rect(1, 1, 1 + w, 2, 'm0')
+    a.rect(1, 2, 1 + w, 4, 'm4')
+    a.rect(1, 6, 1 + w, 7, 'm0')
+    for k, (face, light, dark, line) in enumerate((('n1', 'b1', 'n0', 'n0'), ('p1', 'p3', 'p0', 'p0'),
+                                                   ('org', 'org_l', 'org_d', 'org_d'))):
+        bar(a, 1, 1 + w, 8 + 0x13 * k, 0x12, face, light, dark, line)
+    return a
+
+
+def build_all(folder):
+    folder = Path(folder)
+    files = {
+        'console2_A.pcx': console(1024),
+        'console_A.pcx': console(800),
+        'interface.pcx': interface(),
+        'console_x2_a.pcx': console_x(False),
+        'console_x_a.pcx': console_x(True),
+        'iface_up2_A.pcx': iface(535, True),
+        'iface_down2_A.pcx': iface(535, False),
+        'iface_up_A.pcx': iface(311, True),
+        'iface_down_A.pcx': iface(311, False),
+        'menu.pcx': menu(True),
+        'menu2.pcx': menu(False),
+    }
+    for name, art in files.items():
+        art.save(folder / name)
+    return list(files)

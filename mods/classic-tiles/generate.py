@@ -3,7 +3,7 @@
 
 Usage: python3 generate.py [--preview FILE.png]
 
-Writes tiles.pcx next to this script. Every cell is drawn here from code: no art from any game is
+Writes tiles.pcx, the interface art (ui.py) and the fonts (font.py) next to this script. Every cell is drawn here from code: no art from any game is
 read or copied, so the sheet can be regenerated anywhere with Python 3 and Pillow. The style is that
 of early-1990s square-tile strategy maps: small chunky sprites, bright colours, dithered ground.
 
@@ -1122,6 +1122,9 @@ def main():
     out = Path(__file__).with_name('tiles.pcx')
     img.save(out)
     print(f'wrote {out} ({img.width}x{img.height}, {len(SHEET)} cells)')
+    import font
+    import ui
+    print('wrote ' + ', '.join(ui.build_all(out.parent) + font.build_all(out.parent)))
     if '--preview' in sys.argv:
         dest = sys.argv[sys.argv.index('--preview') + 1]
         rgb = img.convert('RGB')

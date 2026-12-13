@@ -61,6 +61,12 @@ width=32                   ; cell width, default 32
 height=32                  ; cell height, default 32
 columns=8                  ; optional; derived from the PCX width when omitted
 palette=game               ; game (default) or sheet, see 5.1
+
+[art]
+palette=game               ; game (default) or sheet: replacement art brings its own palette, see 4.4
+
+[font]
+faces=font.pcx:8, small.pcx:6  ; optional bitmap fonts replacing the game's fonts, see 4.5
 ```
 
 Validation:
@@ -165,6 +171,38 @@ text metrics and hit testing are unchanged, so the interface still fits together
 highest-priority active mod that specifies `pixelate` wins; a mod that omits the key leaves an
 earlier mod's choice alone.
 
+### 4.4 Replacement art with its own palette
+
+By default a replacement PCX must use the game's raw art indices, as in 4.2. With
+`[art] palette=sheet` a mod's replacement files may use any palette instead:
+
+- Each pixel becomes the game colour (palette entries 10..245) nearest its colour in the file's own
+  palette when the file is loaded.
+- Raw 255 stays transparent.
+- Raw 254 keeps the pixel of the file being replaced (always the game directory's file, not a
+  lower-priority mod's). A mod can restyle part of a sheet, such as the box
+  art of `interface.pcx`, and keep the rest. The two files must have the same size, or the kept
+  pixels are drawn transparent with a warning.
+
+This applies only to game files the mod replaces, requested by their relative names. The mod's own
+files, such as its top-down tilesheet, are loaded as they are. `PALETTE.PCX` itself is never
+matched.
+
+### 4.5 Bitmap fonts
+
+`[font] faces=FILE:ASCENT, ...` replaces every font the game opens (Arial, Arial Narrow and the
+others) with pixel fonts. Each FILE is a PCX in the mod folder holding 16 x 16 equal cells, one per
+cp1252 character in code order. Palette index 255 is background; any other index is ink. A glyph
+is as wide as its rightmost ink, plus one column of spacing; a character with no ink is drawn as
+`?`, and a space advances half a cell less one. ASCENT is the number of rows above the baseline.
+
+The game asks for fonts by em height in pixels. The engine draws the face whose cell is the
+tallest that is at most that height: each face at its own size, and the tallest face also at whole
+multiples (2x, 3x, ...), so the pixels stay square. A request smaller than every face gets the
+smallest. Bold and italic are not synthesised; underline is a row under the baseline. Lines are one
+art row apart. The highest-priority mod with `[font]` wins. The code is in
+`src/platform/bitmap_font.cpp`, called from the platform's `font_*` functions.
+
 ## 5. Top-down map style
 
 ### 5.1 tilesheet format
@@ -232,6 +270,8 @@ sensor, roads and tubes, resources (pod, monolith, bonus), territory border, fog
 dither when the viewer does not see the tile this turn. Bases and units are drawn after all tiles,
 then the cursor. A unit gets a faction-coloured flag, its order letter (own units only) and a health
 bar; a base gets its population in a box. Text and flags are left out below 24-pixel squares.
+The unit waiting for orders blinks: it is left out in every other phase of the game's 150 ms blink
+timer, so its tile shows through. In view mode the cursor tile gets a blinking white frame.
 
 Fog uses the isometric renderer's rules: a tile the viewer never explored is cell 14 (unless the
 "no unity survey" rule shows all terrain), and a tile explored but not currently seen is dimmed.
@@ -336,6 +376,17 @@ original and drawn by code; no game files are read. It ships:
 - `tiles.pcx`: the 256×208 sheet, every cell of the table in 5.1.
 - `generate.py`: rebuilds the sheet (`python3 generate.py [--preview FILE.png]`). It needs
   Python 3 and Pillow. The sheet is checked in, so Python is not needed to play.
+- `ui.py` (called by `generate.py`): the game's own interface look (gunmetal console, navy panes,
+  red / orange / blue bars) redrawn as chunky 2×2-pixel art: dithered metal, and the game's
+  scanlined surfaces as solid colours, with
+  `[art] palette=sheet`: the main screen's frame (`console2_A.pcx`, `console_A.pcx`), the menu,
+  commlink and menu-column buttons (`console_x2_a.pcx`, `console_x_a.pcx`, `menu.pcx`,
+  `menu2.pcx`), the info pane's slid states (`iface_*`), and in `interface.pcx` the 51 box styles,
+  the large popup frame and the button bars. The rest of `interface.pcx` and `console_x*` is kept
+  from the game with raw 254. Panes, popups, menus and the base window take the new boxes.
+- `font.py` (called by `generate.py`): `font.pcx` (8 x 10 cells, 5 x 7 capitals) and
+  `font_small.pcx` (4 x 7 cells, 3 x 5 capitals, used below 10-pixel fonts), set by
+  `[font] faces=font.pcx:8, font_small.pcx:6`.
 - `README.md`: a short description.
 
 The mod does not use `pixelate`: the art is already low-resolution and scales in whole steps with

@@ -128,6 +128,7 @@
 #include "engine/turn.h"
 #include "engine/ui_bridge.h"
 #include "engine/world.h"
+#include "platform/bitmap_font.h"
 #include "platform/display.h"
 #include "platform/modding.h"
 #include "platform/ui_platform.h"
@@ -895,6 +896,10 @@ int main(int argc, char** argv) {
             std::vector<std::string> roots;
             for (auto it = loaded.mods.rbegin(); it != loaded.mods.rend(); ++it) roots.push_back(it->dir);
             platform::set_mod_roots(roots);
+            std::vector<std::string> own;
+            for (const mods::Mod& m : loaded.mods)
+                if (m.art_sheet_palette) own.push_back(m.dir);
+            platform::set_mod_sheet_palette_roots(own);
             std::fprintf(stderr, "mods: %zu active, highest priority %s\n", roots.size(), roots.front().c_str());
         }
         if (loaded.style == mods::Style::kTopdown && loaded.tiles_mod >= 0) {
@@ -911,6 +916,44 @@ int main(int argc, char** argv) {
                              art.cell_height, art.columns);
             } else {
                 std::fprintf(stderr, "mods: top-down style disabled (cannot load tilesheet)\n");
+            }
+        }
+        if (loaded.fonts_mod >= 0) {
+            // Bitmap fonts: each sheet is 16 x 16 cells of the cp1252 characters; ink is any pixel
+            // but palette index 255; a glyph is as wide as its rightmost ink.
+            const mods::Mod& m = loaded.mods[loaded.fonts_mod];
+            std::vector<platform::BitmapFace> faces;
+            for (const mods::Mod::FontFace& ff : m.fonts) {
+                std::string path = mods::file_path(m, ff.file);
+                Buffer b;
+                Buffer_ctor(&b);
+                if (Buffer_load_pcx(&b, path.c_str(), nullptr, 0, 256) != 0 || b.width < 16 || b.height < 16 ||
+                    ff.ascent >= b.height / 16) {
+                    std::fprintf(stderr, "mods: cannot use font sheet %s\n", path.c_str());
+                    continue;
+                }
+                platform::BitmapFace face;
+                const int32_t cw = b.width / 16, ch = b.height / 16;
+                face.height = ch;
+                face.ascent = ff.ascent;
+                face.space = std::max(2, cw / 2 - 1);
+                for (int32_t c = 0; c < 256; c++) {
+                    const int32_t x0 = (c % 16) * cw, y0 = (c / 16) * ch;
+                    auto ink = [&](int32_t x, int32_t y) { return b.data[(size_t)(y0 + y) * b.stride + x0 + x] != 255; };
+                    int32_t w = 0;
+                    for (int32_t y = 0; y < ch; y++)
+                        for (int32_t x = 0; x < cw; x++)
+                            if (ink(x, y)) w = std::max(w, x + 1);
+                    face.width[c] = w;
+                    face.bits[c].assign((size_t)w * ch, 0);
+                    for (int32_t y = 0; y < ch; y++)
+                        for (int32_t x = 0; x < w; x++) face.bits[c][(size_t)y * w + x] = ink(x, y) ? 1 : 0;
+                }
+                faces.push_back(std::move(face));
+            }
+            if (!faces.empty()) {
+                std::fprintf(stderr, "mods: %zu bitmap font face(s) from %s\n", faces.size(), m.dir.c_str());
+                platform::set_bitmap_faces(std::move(faces));
             }
         }
     }

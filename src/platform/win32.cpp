@@ -105,6 +105,8 @@ namespace {
 std::string g_saves_dir;  // set_saves_dir
 std::vector<std::pair<std::string, std::string>> g_builtin_files;  // set_builtin_file
 std::vector<std::string> g_mod_roots;  // set_mod_roots, highest priority first
+std::vector<std::string> g_sheet_palette_roots;  // set_mod_sheet_palette_roots
+bool g_skip_mods = false;  // resolve_path_unmodded
 
 // Only art is replaceable: text, ini, saves and the data image stay with the original game.
 bool is_art_path(const std::string& p) {
@@ -172,6 +174,32 @@ void set_saves_dir(const char* dir) {
 
 void set_mod_roots(const std::vector<std::string>& roots) { g_mod_roots = roots; }
 
+void set_mod_sheet_palette_roots(const std::vector<std::string>& roots) {
+    g_sheet_palette_roots.clear();
+    for (std::string r : roots) {
+        while (!r.empty() && (r.back() == '/' || r.back() == '\\')) r.pop_back();
+        g_sheet_palette_roots.push_back(r + "/");
+    }
+}
+
+bool mod_art_sheet_palette(const char* host_path) {
+    std::string p(host_path ? host_path : "");
+    for (const std::string& r : g_sheet_palette_roots)
+        if (p.compare(0, r.size(), r) == 0) return true;
+    return false;
+}
+
+const char* resolve_path_unmodded(const char* path, char* out, uint32_t out_size) {
+    g_skip_mods = true;
+    resolve_path(path, out, out_size);
+    g_skip_mods = false;
+    // Absolute, so that opening it (read_file resolves again) is not redirected to the mod.
+    std::error_code ec;
+    std::string abs = fs::absolute(out, ec).string();
+    if (!ec) std::snprintf(out, out_size, "%s", abs.c_str());
+    return out;
+}
+
 const char* resolve_path(const char* path, char* out, uint32_t out_size) {
     std::string p(path);
     for (char& c : p)
@@ -181,7 +209,7 @@ const char* resolve_path(const char* path, char* out, uint32_t out_size) {
         std::error_code ec;
         fs::create_directories(g_saves_dir, ec);  // made when first used
     }
-    if (!g_mod_roots.empty() && is_art_path(p)) {
+    if (!g_skip_mods && !g_mod_roots.empty() && is_art_path(p)) {
         for (const std::string& root : g_mod_roots) {
             std::string host = root;
             while (!host.empty() && (host.back() == '/' || host.back() == '\\')) host.pop_back();

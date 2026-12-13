@@ -1500,6 +1500,9 @@ void THISCALL MapWin_draw_vehicles(uint8_t* win, int32_t x, int32_t y, int32_t p
         }
     }
     if (MapTopdown_active(win)) {
+        // The selected unit blinks: in the blink's "on" phase (mode 0x403, where the isometric view
+        // drops the flag) the top-down view leaves the unit out, so its tile shows through.
+        if (mode & 0x400) return;
         MapTopdown_tile_to_point(win, x, y, &px, &py);
         MapTopdown_draw_veh(ui_mapwin_native(win)->canvas, win, v, px, py);
         return;

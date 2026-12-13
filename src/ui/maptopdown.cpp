@@ -609,11 +609,16 @@ void MapTopdown_draw_cursor(Buffer* dest, uint8_t* win, int32_t x, int32_t y) {
     int32_t px, py;
     MapTopdown_tile_to_point(win, x, y, &px, &py);
     const int32_t s = map_win(win).tile_w, k = std::max(1, s / std::max(1, g_art.cell_width));
-    // A white frame, one art pixel thick, with dark corners like the original cursor's.
-    for (int32_t i = 0; i < k; i++) {
-        Buffer_hline_2(dest, px, px + s - 1, py + i, 0xFF);
-        Buffer_hline_2(dest, px, px + s - 1, py + s - 1 - i, 0xFF);
-        Buffer_vline_2(dest, px + i, py, py + s - 1, 0xFF);
-        Buffer_vline_2(dest, px + s - 1 - i, py, py + s - 1, 0xFF);
-    }
+    // A solid white frame, one art pixel thick, edged with black on both sides so it shows on any
+    // terrain (the blink timer draws it every other phase).
+    auto frame = [&](int32_t i, int32_t color) {
+        Buffer_hline_2(dest, px + i, px + s - 1 - i, py + i, color);
+        Buffer_hline_2(dest, px + i, px + s - 1 - i, py + s - 1 - i, color);
+        Buffer_vline_2(dest, px + i, py + i, py + s - 1 - i, color);
+        Buffer_vline_2(dest, px + s - 1 - i, py + i, py + s - 1 - i, color);
+    };
+    const int32_t black = Palette_get_nearest_palette_index(&GamePalette, 0, 0, 0, 1);
+    frame(0, black);
+    for (int32_t i = 1; i <= k; i++) frame(i, 0xFF);
+    frame(k + 1, black);
 }
