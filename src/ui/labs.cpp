@@ -28,6 +28,7 @@
 #include "engine/turn.h"
 #include "engine/ui_bridge.h"
 #include "engine/zoc.h"
+#include "ui/maptopdown.h"
 #include "ui/basewin.h"
 #include "ui/console.h"
 #include "ui/font_text.h"
@@ -478,8 +479,10 @@ void labs_draw(ScreenWin* s, Buffer* c, bool dl, int32_t faction, const UiRect& 
         } else {
             cx = t.centre.left;
             cyy = ((t.centre.bottom + t.centre.top) - t.centre_h) / 2;
-            box(c, cx - 3, cyy - 9, cx + t.cw + 3, cyy + t.centre_h + 6, 3);
-            box(c, cx, cyy - 6, cx + t.cw, cyy + t.centre_h + 3, 0);
+            // (The top-down style's pixel font draws its ink lower: an art pixel more below.)
+            const int32_t more = MapTopdown_ui() ? 2 : 0;
+            box(c, cx - 3, cyy - 9, cx + t.cw + 3, cyy + t.centre_h + 6 + more, 3);
+            box(c, cx, cyy - 6, cx + t.cw, cyy + t.centre_h + 3 + more, 0);
             cyy = Buffer_wrap_cent_4(c, s1.c_str(), cx + 3, cyy, tw);
             put("labs centre " + s1);
         }

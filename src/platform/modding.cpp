@@ -98,6 +98,16 @@ bool parse_manifest(const std::string& path, Mod* out, std::string* error, std::
         if (!item.empty()) out->art_pixelate.push_back(lower(item));
     }
     out->font_scale = ini_int(path, "font", "scale", 1, 1, 8);
+    win32::GetPrivateProfileStringA("font", "offset", "0,0", buf, sizeof(buf), path.c_str());
+    {
+        int32_t ox = 0, oy = 0;
+        if (std::sscanf(buf, "%d , %d", &ox, &oy) != 2 || ox < 0 || oy < 0 || ox > 4 || oy > 4) {
+            note(warning, std::string("bad [font] offset '") + buf + "', using 0,0");
+            ox = oy = 0;
+        }
+        out->font_offset_x = ox;
+        out->font_offset_y = oy;
+    }
     win32::GetPrivateProfileStringA("font", "faces", "", buf, sizeof(buf), path.c_str());
     for (std::string list = buf; !list.empty();) {
         size_t comma = list.find(',');
@@ -105,10 +115,15 @@ bool parse_manifest(const std::string& path, Mod* out, std::string* error, std::
         list = comma == std::string::npos ? "" : list.substr(comma + 1);
         while (!item.empty() && item.front() == ' ') item.erase(0, 1);
         while (!item.empty() && item.back() == ' ') item.pop_back();
-        size_t colon = item.rfind(':');
+        size_t colon = item.find(':');
         Mod::FontFace face;
         face.file = item.substr(0, colon);
         face.ascent = colon == std::string::npos ? 0 : std::atoi(item.c_str() + colon + 1);
+        size_t colon2 = colon == std::string::npos ? colon : item.find(':', colon + 1);
+        size_t colon3 = colon2 == std::string::npos ? colon2 : item.find(':', colon2 + 1);
+        if (colon2 != std::string::npos && colon2 + 1 < item.size() && item[colon2 + 1] != ':')
+            face.offset_y = std::max(0, std::min(4, std::atoi(item.c_str() + colon2 + 1)));
+        if (colon3 != std::string::npos) face.min_pixels = std::max(0, std::atoi(item.c_str() + colon3 + 1));
         if (face.file.empty() || face.file.find("..") != std::string::npos || face.file[0] == '/' || face.ascent <= 0)
             note(warning, "bad [font] face '" + item + "' (FILE:ASCENT inside the mod folder), ignored");
         else

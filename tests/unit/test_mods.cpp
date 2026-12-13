@@ -246,6 +246,30 @@ TEST_CASE("mods: [tiles] palette") {
     REQUIRE(m.fonts.size() == 2);
     CHECK(m.fonts[0].file == "a.pcx");
     CHECK(m.fonts[1].ascent == 6);
+    CHECK(m.fonts[0].offset_y == -1);
+    CHECK_FALSE(warning.empty());
+    // [font] offset=X,Y, and a face's own vertical offset as FILE:ASCENT:DY.
+    warning.clear();
+    write(path, "[mod]\nname=A\n[font]\nfaces=a.pcx:5, b.pcx:7:0\noffset=1,2\n");
+    REQUIRE(mods::parse_manifest(path.u8string(), &m, &error, &warning));
+    CHECK(m.font_offset_x == 1);
+    CHECK(m.font_offset_y == 2);
+    REQUIRE(m.fonts.size() == 2);
+    CHECK(m.fonts[0].ascent == 5);
+    CHECK(m.fonts[0].offset_y == -1);
+    CHECK(m.fonts[1].ascent == 7);
+    CHECK(m.fonts[1].offset_y == 0);
+    CHECK(warning.empty());
+    // FILE:ASCENT:DY:MIN, DY empty for the [font] offset.
+    write(path, "[mod]\nname=A\n[font]\nfaces=a.pcx:5, b.pcx:7::18\n");
+    REQUIRE(mods::parse_manifest(path.u8string(), &m, &error, &warning));
+    REQUIRE(m.fonts.size() == 2);
+    CHECK(m.fonts[0].min_pixels == 0);
+    CHECK(m.fonts[1].offset_y == -1);
+    CHECK(m.fonts[1].min_pixels == 18);
+    write(path, "[mod]\nname=A\n[font]\noffset=9,1\n");
+    REQUIRE(mods::parse_manifest(path.u8string(), &m, &error, &warning));
+    CHECK(m.font_offset_x == 0);
     CHECK_FALSE(warning.empty());
     // [art] palette is separate.
     write(path, "[mod]\nname=A\n[art]\npalette=sheet\n");

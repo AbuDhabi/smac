@@ -15,6 +15,7 @@
 #include "ui/console_frame.h"
 #include "ui/reports.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -34,6 +35,7 @@
 #include "ui/diplowin.h"
 #include "ui/planwin.h"
 #include "ui/infowin.h"
+#include "ui/maptopdown.h"
 #include "platform/ui_platform.h"
 #include "ui/popup.h"
 #include "ui/sprites.h"
@@ -120,10 +122,28 @@ void restore_back(Buffer* s, const UiRect& r) {
     Buffer_tile(s, b->center, r.left + 1, r.top + 1, x, y, r.right - 1 - (r.left + 1), r.bottom - 1 - (r.top + 1));
 }
 
-void draw_button(Buffer* s, const UiRect& r, const char* label) {
+void draw_button(Buffer* s, const UiRect& rect, const char* label) {
+    // The top-down style's pixel fonts fill the 14-pixel bar: there the bar is drawn 4 pixels
+    // taller (2 above, 2 below), its top half and bottom half from the sprite's, the face between
+    // them continued, so its label keeps a pixel of face above and below.
+    const int32_t grow = MapTopdown_ui() ? 2 : 0;
+    const UiRect r{rect.left, rect.top - grow, rect.right, rect.bottom + grow};
     if (g_art.bar[0].width) {
         BlitDestScale = BlitSourceScale = 1;
-        pfncSpriteStretchCopyToCanvas(&g_art.bar[0], s, kKey, g_ox + r.left, g_oy + r.top);
+        const int32_t x = g_ox + r.left, y = g_oy + r.top, h = g_art.bar[0].full_height;
+        if (!grow) {
+            pfncSpriteStretchCopyToCanvas(&g_art.bar[0], s, kKey, x, y);
+        } else {
+            const UiRect keep = s->clip;
+            const int32_t mid = y + (h + 2 * grow) / 2;
+            UiRect upper{keep.left, std::max(keep.top, y), keep.right, std::min(keep.bottom, mid)};
+            UiRect lower{keep.left, std::max(keep.top, mid), keep.right, std::min(keep.bottom, y + h + 2 * grow)};
+            Buffer_set_clip(s, &upper);
+            pfncSpriteStretchCopyToCanvas(&g_art.bar[0], s, kKey, x, y);
+            Buffer_set_clip(s, &lower);
+            pfncSpriteStretchCopyToCanvas(&g_art.bar[0], s, kKey, x, y + 2 * grow);
+            Buffer_set_clip(s, &keep);
+        }
     }
     char up[64];
     std::snprintf(up, sizeof(up), "%s", label);

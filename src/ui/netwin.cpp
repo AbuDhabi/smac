@@ -37,6 +37,7 @@
 #include <vector>
 
 #include "engine/crt.h"
+#include "platform/bitmap_font.h"
 #include "engine/globals.h"
 #include "engine/log.h"
 #include "engine/map.h"
@@ -609,7 +610,7 @@ void header(NetWinState* w, const R& r, const std::string& text) {
 void text_left(NetWinState* w, Buffer* c, const std::string& t, const R& r) {
     w->texts.push_back(t);
     if (t.empty() || !c->fonts[0]) return;
-    int32_t y = ((r.b - c->fonts[0]->ascent_above) - r.t) / 2 + r.t;
+    int32_t y = ((r.b - c->fonts[0]->ascent_above) - r.t) / 2 + r.t - platform::bitmap_font_offset_y(c->fonts[0]->handle);
     Buffer_write_multi_font_raw_l(c, t.c_str(), r.l, y, (int32_t)t.size());
 }
 

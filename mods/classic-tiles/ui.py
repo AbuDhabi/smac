@@ -355,14 +355,12 @@ def large_frame(a, x0, y0):
 
 
 def bar(a, x0, x1, y, h, face, light, dark, line, pressed=False):
-    """A bar, the game's stripes as one solid darker colour, with a 2-pixel bevel."""
+    """A bar, the game's stripes as one solid darker colour, with a 2-pixel (one art pixel) bevel
+    at its very edges: the face between keeps the game's labels clear of it."""
     hi, lo = (dark, light) if pressed else (light, dark)
-    for yy in range(y, y + h):
-        a.rect(x0, yy, x1, yy + 1, mix(face, line))
-    a.rect(x0, y, x1, y + 1, 'n0')
-    a.rect(x0, y + h - 1, x1, y + h, 'n0')
-    a.rect(x0, y + 1, x1, y + 3, hi)
-    a.rect(x0, y + h - 3, x1, y + h - 1, lo)
+    a.rect(x0, y, x1, y + h, mix(face, line))
+    a.rect(x0, y, x1, y + 2, hi)
+    a.rect(x0, y + h - 2, x1, y + h, lo)
 
 
 # The bars' rows keep the game's lightness: in each group of three the first is the darkest, and
@@ -495,10 +493,8 @@ def interface():
                 'p2': 'p1', 'pm': 'p2', 'p3': 'p2'}[face]
         for x0, x1 in ((0x40, 0x43), (0x44, 0x87), (0x88, 0x8B)):
             bar(a, x0, x1, y, 0x14, face, light, dark, line)
-        a.rect(0x40, y, 0x41, y + 0x14, 'n0')
-        a.rect(0x41, y + 1, 0x43, y + 0x13, light)
-        a.rect(0x8A, y, 0x8B, y + 0x14, 'n0')
-        a.rect(0x88, y + 1, 0x8A, y + 0x13, dark)
+        a.rect(0x40, y, 0x42, y + 0x12, light)  # the caps' bevels, an art pixel wide
+        a.rect(0x89, y + 2, 0x8B, y + 0x14, dark)
     icons(a)
     return a
 
@@ -513,8 +509,6 @@ def console_x(small):
                                                    ('red_d', 'org_d', 'n0', 'n0'))):
         y = 0xD9 + 15 * i
         bar(a, 1, 1 + 0x6A, y, 14, face, light, dark, line, pressed=i == 2)
-        a.rect(1, y, 2, y + 14, 'n0')
-        a.rect(0x6A, y, 0x6B, y + 14, 'n0')
     # The arms beside full-screen windows (slide.cpp): four posts, 0x211 high from y 1.
     xs = (0x2AB, 699, 0x2C4, 0x2CD) if small else (0x2C9, 0x2D9, 0x2E2, 0x2EB)
     for k, (x, w) in enumerate(zip(xs, (15, 8, 8, 15))):
@@ -1013,12 +1007,11 @@ def multi():
     blk(1, 0x48, 0x8A, 0x08, metal)
     for i, (face, light, dark) in enumerate((('org_d', 'org', 'black'), ('org', 'org_l', 'org_d'),
                                              ('org_l', 'yel', 'org'))):
+        # An art-pixel bevel at the very edges (no outline row): 14 pixels of face for the label.
         def button(u, v, W, H, face=face, light=light, dark=dark):
-            if u in (0, W - 1) or v in (0, H - 1):
-                return 'n0'
-            if v == 1 or u == 1:
+            if v == 0 or u == 0:
                 return light
-            if v == H - 2 or u == W - 2:
+            if v == H - 1 or u == W - 1:
                 return dark
             return face
         blk(0x8C, 1 + i * 0x13, 0x79, 0x12, button)

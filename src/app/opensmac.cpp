@@ -939,6 +939,8 @@ int main(int argc, char** argv) {
                 const int32_t cw = b.width / 16, ch = b.height / 16;
                 face.height = ch;
                 face.ascent = ff.ascent;
+                face.offset_y = ff.offset_y;
+                face.min_pixels = ff.min_pixels;
                 face.space = std::max(2, cw / 2 - 1);
                 for (int32_t c = 0; c < 256; c++) {
                     const int32_t x0 = (c % 16) * cw, y0 = (c / 16) * ch;
@@ -957,7 +959,7 @@ int main(int argc, char** argv) {
             if (!faces.empty()) {
                 std::fprintf(stderr, "mods: %zu bitmap font face(s) at %dx from %s\n", faces.size(), m.font_scale,
                              m.dir.c_str());
-                platform::set_bitmap_faces(std::move(faces), m.font_scale);
+                platform::set_bitmap_faces(std::move(faces), m.font_scale, m.font_offset_x, m.font_offset_y);
             }
         }
     }

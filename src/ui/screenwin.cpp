@@ -1,5 +1,6 @@
 // Native frame of the full-screen modal windows (screenwin.h).
 #include "ui/screenwin.h"
+#include "platform/bitmap_font.h"
 #include "ui/slide.h"
 
 #include <algorithm>
@@ -132,7 +133,8 @@ int32_t sw_text_cent(ScreenWin* s, Buffer* c, const std::string& text, const UiR
     if (text.empty() || !c->fonts[0]) return 0;
     int32_t w = Buffer_text_width_2(c, text.c_str(), (int32_t)text.size());
     int32_t x = ((r.right - w) - r.left) / 2 + r.left;
-    int32_t y = ((r.bottom - c->fonts[0]->ascent_above) - r.top) / 2 + r.top;
+    int32_t y = ((r.bottom - c->fonts[0]->ascent_above) - r.top) / 2 + r.top -
+                platform::bitmap_font_offset_y(c->fonts[0]->handle);  // centred on the ink
     return Buffer_write_multi_font_raw_l(c, text.c_str(), x, y, (int32_t)text.size());
 }
 

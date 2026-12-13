@@ -30,12 +30,21 @@ struct Mod {
     std::vector<std::string> art_pixelate;
     // [font] faces=FILE:ASCENT,...: bitmap font sheets (16 x 16 cells of the 256 cp1252
     // characters) that replace the game's fonts, with the rows above each one's baseline.
+    // Optional further fields, FILE:ASCENT:DY:MIN: the face's own vertical ink offset (empty: [font]
+    // offset's), and the smallest font size in pixels it is used for (smaller sizes get the next
+    // smaller face).
     struct FontFace {
         std::string file;
         int32_t ascent = 0;
+        int32_t offset_y = -1;  // -1: [font] offset's
+        int32_t min_pixels = 0;
     };
     std::vector<FontFace> fonts;
     int32_t font_scale = 1;  // [font] scale: screen pixels per font pixel (1..8)
+    // [font] offset=X,Y: screen pixels the ink is drawn right of and below the text position (0..4
+    // each), the side bearing and internal leading the game's own fonts have and the game's
+    // layout allows for; widths and line metrics are unchanged.
+    int32_t font_offset_x = 0, font_offset_y = 0;
 };
 
 struct Loaded {

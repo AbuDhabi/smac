@@ -54,6 +54,7 @@
 #include "ui/tutwin.h"
 #include "ui/console.h"
 #include "ui/mapwin.h"
+#include "ui/maptopdown.h"
 
 namespace {
 
@@ -327,7 +328,12 @@ std::string model_effects(int32_t cat, int32_t m) {
         int32_t v = SocialField[cat].soc_effect[m].values[e];
         if (!v) continue;
         if (!s.empty()) s += " ";
-        s += std::string(std::min(std::abs(v), 5), v > 0 ? '+' : '-') + std::string(SocialParam[e].set2).substr(0, 3);
+        // (The top-down style's wide pixel font: the sign and the number, "-2EFF", in place of the
+        // repeated sign.)
+        const std::string amount =
+            MapTopdown_ui() ? (v > 0 ? "+" : "-") + std::to_string(std::abs(v))
+                            : std::string(std::min(std::abs(v), 5), v > 0 ? '+' : '-');
+        s += amount + std::string(SocialParam[e].set2).substr(0, 3);
     }
     return s;
 }
@@ -390,7 +396,9 @@ void SocialWinState::redraw() {
     // Effect buttons' frame and the faction power box.
     UiRect eb{0x271, 4, 0x306, 0xFA};
     Buffer_box_sprite(c, &eb, box_def(3));
-    UiRect power{0x271, 0xFD, 0x306, 0x12D};
+    // (The top-down style's taller lines: the box reaches 10 pixels further down, into the space
+    // above the buttons, for two lines of bonuses.)
+    UiRect power{0x271, 0xFD, 0x306, MapTopdown_ui() ? 0x137 : 0x12D};
     Buffer_box_sprite(c, &power, box_def(3));
     UiRect pt{power.left + 3, power.top + 3, power.right - 3, power.top + 0x17};
     Buffer_box_sprite(c, &pt, box_def(6));
@@ -399,7 +407,11 @@ void SocialWinState::redraw() {
     std::string bonus;
     for (int32_t e = 0; e < 11; e++) {
         int32_t v = (&fac(faction).SE_economy_base)[e];
-        if (v) bonus += (bonus.empty() ? "" : " ") + signed_num(v) + " " + SocialParam[e].set2;
+        if (!v) continue;
+        // (The top-down style's wide pixel font: "+2EFF", as the models' effects, so a faction's
+        // usual three fit the box's one line.)
+        if (MapTopdown_ui()) bonus += (bonus.empty() ? "" : " ") + signed_num(v) + std::string(SocialParam[e].set2).substr(0, 3);
+        else bonus += (bonus.empty() ? "" : " ") + signed_num(v) + " " + SocialParam[e].set2;
     }
     UiRect pb{power.left + 4, pt.bottom + 1, power.right - 4, power.bottom - 3};
     sw_font(c, font_small, 0xA0);
@@ -674,7 +686,7 @@ void socialwin_point(int32_t which, int32_t* x, int32_t* y) {
     else if (which >= 10 && which < 20)
         r = {0x274, 0x1D + (which - 10) * 0x16, 0x303, 0x1D + (which - 10) * 0x16 + 0x14};
     else if (which == 20) r = {0x271, 4, 0x306, 0xFA};
-    else if (which == 21) r = {0x271, 0xFD, 0x306, 0x12D};
+    else if (which == 21) r = {0x271, 0xFD, 0x306, MapTopdown_ui() ? 0x137 : 0x12D};
     else if (which == 22) r = {0x1E4, 0x13A, 0x286, 0x14E};
     else if (which == 23) r = {0x13F, 0x13A, 0x1E1, 0x14E};
     else if (which == 24) r = {0x9A, 0x13A, 0x13C, 0x14E};

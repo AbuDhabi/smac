@@ -22,6 +22,7 @@
 // are open (DiploPop_set_modal: the interface belongs to the modal set). The base trade menus'
 // PlanWin previews (proposal_menu). Not reconstructed: the multiplayer paths (channels, diplo
 // lock messages, PBEM diplo).
+#include "ui/maptopdown.h"
 #include "ui/diplowin.h"
 #include "ui/flic.h"
 
@@ -292,8 +293,14 @@ bool diplowin_draw_console(Buffer* s, int32_t ox, int32_t oy) {
     int32_t fw_w = pf ? pf->width : 0;
     if (fw_w < 0x28) fw_w = 0x28;
     UiRect r = {ox + 0xF5 - 4 - fw_w - 2, oy + 0x38 + 4, ox + 0xF5 - 4, oy + 0xFC - 4};
+    // (The top-down style's wider pixel font: the box 12 pixels wider to the left, the portrait
+    // at its right and bottom, the lines broken after their labels.)
+    const bool pixel = MapTopdown_ui();
+    if (pixel) r.left -= 12;
     if (BoxDef* box = box_def(0)) Buffer_box_sprite(s, &r, box);
-    if (pf) flc_draw(s, pf, r.left + 1, r.top + (r.bottom - r.top) / 4 + 1, (int32_t)(t / 2000));
+    if (pf)
+        flc_draw(s, pf, pixel ? r.right - 1 - pf->width : r.left + 1,
+                 pixel ? r.bottom - 1 - pf->height : r.top + (r.bottom - r.top) / 4 + 1, (int32_t)(t / 2000));
     // DiploPop_draw_portrait: name (capitals), attitude, mood.
     int32_t x = r.left + 1 + 4, y = r.top + 1 + 4;
     char text[256];
@@ -312,14 +319,27 @@ bool diplowin_draw_console(Buffer* s, int32_t ox, int32_t oy) {
     crt_strcat(StrBuffer, label_get(0xE90 / 4));
     crt_strcat(StrBuffer, " ");
     say_fac_special(StrBuffer, Strings_get(&StringTable, Repute[rep]), fw);
-    Buffer_write_l_3(s, StrBuffer, x, y, (int32_t)std::strlen(StrBuffer));
-    y += plain ? plain->ascent_above + 2 : 14;
+    // A line wider than the box (the top-down style's font) breaks after its label.
+    auto line = [&](const char* label_end) {
+        const int32_t room = r.right - 1 - 4 - x;
+        const int32_t step = plain ? plain->ascent_above + 2 : 14;
+        if (pixel && Buffer_text_width(s, StrBuffer) > room) {
+            const int32_t n = (int32_t)(label_end - StrBuffer);
+            Buffer_write_l_3(s, StrBuffer, x, y, n);
+            y += step;
+            Buffer_write_l_3(s, label_end + 1, x, y, (int32_t)std::strlen(label_end + 1));
+        } else {
+            Buffer_write_l_3(s, StrBuffer, x, y, (int32_t)std::strlen(StrBuffer));
+        }
+        y += step;
+    };
+    line(StrBuffer + std::strlen(label_get(0xE90 / 4)));
     StrBuffer[0] = 0;
     crt_strcat(StrBuffer, label_get(0xE94 / 4));
     crt_strcat(StrBuffer, " ");
     int32_t mood = get_mood(Factions[fw].diplo_friction[CurrentPlayerFaction]);
     say_fac_special(StrBuffer, Strings_get(&StringTable, Mood[mood]), fw);
-    Buffer_write_l_3(s, StrBuffer, x, y, (int32_t)std::strlen(StrBuffer));
+    line(StrBuffer + std::strlen(label_get(0xE94 / 4)));
     draw_info(s, ox, oy);
     return true;
 }

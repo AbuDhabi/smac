@@ -374,7 +374,8 @@ int32_t THISCALL Buffer_write_l_4(Buffer* self, const char* text, const UiRect* 
     if (!text || !rect || !self->fonts[0] || !self->fonts[0]->handle) return 0;
     len = clamp_len(text, len);
     if (len <= 0) return 0;
-    int32_t y = (rect->bottom - self->fonts[0]->ascent_above - rect->top) / 2 + rect->top;
+    int32_t y = (rect->bottom - self->fonts[0]->ascent_above - rect->top) / 2 + rect->top -
+                platform::bitmap_font_offset_y(self->fonts[0]->handle);
     return Buffer_write_multi_font_raw_l(self, text, rect->left, y, len);
 }
 
@@ -394,7 +395,10 @@ int32_t THISCALL Buffer_write_right_l_6(Buffer* self, const char* text, const Ui
     if (len <= 0) return 0;
     int32_t tw = Buffer_text_width_2(self, text, len);
     return Buffer_write_multi_font_raw_l(
-        self, text, rect->right - tw, (rect->bottom - self->fonts[0]->ascent_above - rect->top) / 2 + rect->top, len);
+        self, text, rect->right - tw,
+        (rect->bottom - self->fonts[0]->ascent_above - rect->top) / 2 + rect->top -
+            platform::bitmap_font_offset_y(self->fonts[0]->handle),
+        len);
 }
 
 int32_t THISCALL Buffer_wrap_2(Buffer* self, const char* text, const UiRect* rect) {
@@ -702,6 +706,9 @@ int32_t buffer_strings_height(Buffer* self, const TextLine* lines, int32_t count
         first(lines[i]);
     }
     total += Buffer_wrap_height_flying_flush(self);
+    // A pixel font drawn lower than the text position ([font] offset): its last line's ink reaches
+    // that much further down, so the popup's text area is that much taller.
+    if (self->fonts[0]) total += platform::bitmap_font_offset_y(self->fonts[0]->handle);
     return total;
 }
 

@@ -1,5 +1,6 @@
 // Script-driven popups of the original UI (see popup.h).
 #include "ui/popup.h"
+#include "platform/bitmap_font.h"
 #include "ui/slide.h"
 #include "ui/basewin_internal.h"
 #include "ui/diplowin.h"
@@ -1311,7 +1312,8 @@ void draw_button(BasePop* p, const BasePop::Button& bt, int32_t state) {
     Buffer_set_text_color(b, p->btn_color, p->btn_shadow, 1, 1);
     int32_t lh = Buffer_text_line_height(b), th = Buffer_text_height(b);
     int32_t wh = Buffer_wrap_height(b, bt.text, w - 6);
-    int32_t y = (h - (wh - lh + th)) / 2 + bt.r.top;
+    int32_t y = (h - (wh - lh + th)) / 2 + bt.r.top -
+                platform::bitmap_font_offset_y(b->fonts[0] ? b->fonts[0]->handle : 0);  // centred on the ink
     Buffer_wrap_cent_4(b, bt.text, bt.r.left + 3, y, w - 6);
 }
 

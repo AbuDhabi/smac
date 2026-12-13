@@ -9,6 +9,7 @@ namespace {
 
 std::vector<BitmapFace> g_faces;
 int32_t g_scale = 1;
+int32_t g_off_x = 0, g_off_y = 0;  // ink offset in screen pixels ([font] offset)
 
 struct Open {
     int32_t face, scale;
@@ -38,8 +39,10 @@ int32_t advance(const BitmapFace& f, uint8_t c) {
 
 }  // namespace
 
-void set_bitmap_faces(std::vector<BitmapFace> faces, int32_t scale) {
+void set_bitmap_faces(std::vector<BitmapFace> faces, int32_t scale, int32_t offset_x, int32_t offset_y) {
     g_scale = std::max(1, scale);
+    g_off_x = std::max(0, offset_x);
+    g_off_y = std::max(0, offset_y);
     std::sort(faces.begin(), faces.end(), [](const BitmapFace& a, const BitmapFace& b) { return a.height < b.height; });
     g_faces = std::move(faces);
 }
@@ -49,7 +52,7 @@ bool bitmap_fonts_active() { return !g_faces.empty(); }
 BitmapPick bitmap_pick(int32_t pixels) {
     BitmapPick best{0, g_scale};
     for (int32_t i = 0; i < (int32_t)g_faces.size(); i++)
-        if (g_faces[i].height * g_scale <= pixels) best.face = i;
+        if (g_faces[i].height * g_scale <= pixels && (i == 0 || g_faces[i].min_pixels <= pixels)) best.face = i;
     return best;
 }
 
@@ -68,10 +71,19 @@ int32_t bitmap_font_scale(int32_t handle) {
     return o ? o->scale : 1;
 }
 
+int32_t bitmap_font_offset_y(int32_t handle) {
+    const Open* o = find(handle);
+    if (!o) return 0;
+    const BitmapFace& f = g_faces[(size_t)o->face];
+    return f.offset_y >= 0 ? f.offset_y : g_off_y;
+}
+
 bool bitmap_font_metrics(int32_t handle, FontMetrics* out) {
     const Open* o = find(handle);
     if (!o) return false;
     const BitmapFace& f = g_faces[(size_t)o->face];
+    // (The ink offset does not count: the game's boxes of three or four lines are sized for its
+    // fonts' line pitch, which the faces match without it.)
     out->ascent = f.ascent * o->scale;
     out->descent = (f.height - f.ascent) * o->scale;
     out->height = f.height * o->scale;
@@ -99,12 +111,14 @@ bool bitmap_font_render(int32_t handle, const char* text, int32_t len, std::vect
     int32_t aw = 0;
     for (int32_t i = 0; i < len; i++) aw += advance(f, (uint8_t)text[i]);
     if (aw <= 0 || f.height <= 0) return false;
-    *w = aw * s;
-    *h = f.height * s;
+    // The mask is the offset larger: the ink starts (g_off_x, g_off_y) into it.
+    *w = aw * s + g_off_x;
+    const int32_t oy = f.offset_y >= 0 ? f.offset_y : g_off_y;
+    *h = f.height * s + oy;
     mask->assign((size_t)*w * *h, 0);
     auto ink = [&](int32_t ax, int32_t ay) {
-        for (int32_t y = ay * s; y < ay * s + s; y++)
-            for (int32_t x = ax * s; x < ax * s + s; x++)
+        for (int32_t y = ay * s + oy; y < ay * s + s + oy; y++)
+            for (int32_t x = ax * s + g_off_x; x < ax * s + s + g_off_x; x++)
                 if (x < *w && y < *h) (*mask)[(size_t)y * *w + x] = 1;
     };
     int32_t pen = 0;

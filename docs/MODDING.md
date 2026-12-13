@@ -69,6 +69,7 @@ pixelate=newicons.pcx      ; optional game art files drawn as 2x2 pixel blocks, 
 [font]
 faces=font.pcx:8, small.pcx:6  ; optional bitmap fonts replacing the game's fonts, see 4.5
 scale=2                        ; screen pixels per font pixel (1-8)
+offset=3,3                     ; screen pixels the ink sits right of and below the text position (0-4)
 ```
 
 Validation:
@@ -209,7 +210,20 @@ size as the art around it. Text shadows are offset by whole font pixels too. The
 whose cell, times the scale, is at most that height, or the smallest face when none fits. The game
 lays text out in rows as tall as the font size, so keep the cells free of headroom rows: a
 12-pixel font at scale 2 has 6 rows for ascent and descent together. Bold and italic are not synthesised; underline is a row under the baseline. Lines are one
-art row apart. The highest-priority mod with `[font]` wins. The code is in
+art row apart.
+
+The game's own fonts carry a side bearing and internal leading that its layout allows for: text is
+placed at a box's edge plus a pixel or two, and the TrueType ink starts a pixel or more inside. A
+pixel font whose ink starts at its cell's corner touches box borders and button bevels. `[font]
+offset=X,Y` (default `0,0`, each 0..4) draws the ink X screen pixels right of and Y below the text
+position. Text widths and line heights are unchanged; popups grow by Y so their last line fits.
+Text the game centres in buttons and title bars is centred on its ink, so the offset moves only
+text placed from a box's corner. Keep the offset a multiple of the scale where the art is on a
+pixel grid (Classic Tiles uses `3,3` at scale 2: the game places text a screen pixel inside a box
+line, so the ink clears the line by one art pixel). A face can override Y as `FILE:ASCENT:DY`, and
+`FILE:ASCENT:DY:MIN` (DY may be empty) makes a face be picked only for requests of MIN pixels or
+more (Classic Tiles: `font.pcx:7::18`, so 16-pixel button labels get the smaller face and keep a
+gap to the bevels). The highest-priority mod with `[font]` wins. The code is in
 `src/platform/bitmap_font.cpp`, called from the platform's `font_*` functions.
 
 ## 5. Top-down map style
@@ -348,6 +362,11 @@ interface's pixel size (the art at 2x, `MapTopdown_ui_size()`):
 
 The design workshop draws the design, its prototypes and each component box (the module's large
 picture) the same way.
+
+With the top-down style the MENU and COMMLINK buttons are drawn 4 pixels taller than their
+14-pixel bar (its top and bottom halves, the face continued between), and the social engineering
+window writes effects as a sign and a number ("-2EFF +2SUP") rather than a repeated sign, with a
+taller faction power box: room for the pixel fonts' labels.
 
 Integration points, all dispatching on `MapTopdown_active(win)`:
 

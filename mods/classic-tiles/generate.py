@@ -1056,9 +1056,9 @@ def magnify(c, x0, y0, rows, key, k=2):
 # Weapons, pointing right (muzzle at the right): rows 0-3, cols 8-15; mirrored at cols 0-7 for
 # chassis that face left; the large picture (twice the size) in rows 6-13.
 WEAPONS = {
-    88: ["        ", "kGGggggk", "kGk     ", "        "],  # gun (light projectile)
+    88: ["        ", "bbGGGGGk", "bk k    ", "        "],  # gun: a rifle, wooden stock and grip
     89: ["        ", "kGGggggg", "kGGGGGGk", "        "],  # cannon (heavy projectile)
-    90: ["        ", "kMMmmmro", "        ", "        "],  # laser
+    90: ["   kk   ", "kMMrrwr.", "   kk   ", "        "],  # laser: a red emitter and its beam
     91: ["    kk  ", "kMMMccwc", "kMMMccwc", "    kk  "],  # heavy beam
     92: ["kMmmmrw ", "kMMMMMk ", "kMmmmrw ", "        "],  # missile launcher
     93: ["  kuuk  ", "  uqqu  ", "  uqqu  ", "  kuuk  "],  # psi
