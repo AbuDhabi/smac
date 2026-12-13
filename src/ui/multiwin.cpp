@@ -43,6 +43,7 @@
 #include "ui/basewin.h"
 #include "ui/font_text.h"
 #include "ui/console.h"
+#include "ui/console_frame.h"
 #include "ui/popup.h"
 #include "ui/reports.h"
 #include "ui/screenwin.h"
@@ -70,6 +71,10 @@ struct MultiWinState : ScreenWin {
     void on_click(int32_t parent, int32_t index, int32_t type, int32_t x, int32_t y, bool right, bool dbl) override;
     void log_state() override;
     void on_move(int32_t x, int32_t y) override;
+    // The COMM button clicked again while the panel is open: it closes (MultiWin_hide).
+    void on_outside_click(int32_t x, int32_t y) override {
+        if (console_frame_comm_hit(x, y)) sw_close(this);
+    }
     void act(int32_t item, int32_t f);
 };
 
