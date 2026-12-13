@@ -69,8 +69,6 @@ struct ScreenWin {
     virtual void log_state() {}
     // The mouse moved to (x, y) of the window's canvas (screen coordinates minus the position).
     virtual void on_move(int32_t /*x*/, int32_t /*y*/) {}
-    // A left click released outside the window (screen coordinates), e.g. on the console's buttons.
-    virtual void on_outside_click(int32_t /*x*/, int32_t /*y*/) {}
 };
 
 // Creates the canvases: the window (w x h at x, y; filled with the transparent colour 9) and, with

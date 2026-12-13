@@ -155,11 +155,6 @@ bool console_frame_hit(int32_t x, int32_t y) {
     return g_art.frame.data[(size_t)fy * g_art.frame.stride + fx] != kKey;
 }
 
-bool console_frame_comm_hit(int32_t x, int32_t y) {
-    int32_t fx = x - g_ox, fy = y - g_oy;
-    return fx >= kCommBtn.left && fx < kCommBtn.right && fy >= kCommBtn.top && fy < kCommBtn.bottom;
-}
-
 void console_frame_mouse(int32_t type, int32_t x, int32_t y) {
     int32_t fx = x - g_ox, fy = y - g_oy;
     auto in = [&](const UiRect& r) { return fx >= r.left && fx < r.right && fy >= r.top && fy < r.bottom; };
