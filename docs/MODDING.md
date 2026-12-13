@@ -284,6 +284,12 @@ with a surf line along the arc; the shore cell of the water tile stops short of 
 Draw order for one tile: ground, land edge dither, coast edges and corners, relief, river, forest, improvements,
 sensor, roads and tubes, resources (pod, monolith, bonus), territory border, fog edges, and a dark
 dither when the viewer does not see the tile this turn. Bases and units are drawn after all tiles,
+then the cursor. Land shows its altitude (the 1000 m levels) as relief lit from the top left. A
+raised tile is bevelled: a cliff face along a lower neighbour below (two art rows per level, at most
+four, under a lightened rim), a sunlit edge toward a lower neighbour above or to the left, and a
+shaded edge toward a lower neighbour to the right. A tile below its upper or left neighbour lies in
+that one's dithered shadow. The shading translates the drawn pixels through the game's shadow
+table and a lightened copy of the palette, so it needs no art.
 then the cursor. A unit is drawn from its design: the role sprite for the special units (former,
 colony pod, native life...), else its chassis with the weapon strip at the chassis' mount point,
 the armour badge at the bottom right and up to two ability badges at the bottom left (squares of

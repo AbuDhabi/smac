@@ -237,6 +237,34 @@ void dither_dark(Buffer* dest, int32_t tx, int32_t ty, int32_t s) {
     }
 }
 
+// The game palette lightened by a third (the sunlit rims of the relief), rebuilt when the palette
+// changes.
+const uint8_t* light_table() {
+    static uint8_t table[256], built_for[sizeof(GamePalette.rgb)];
+    static bool built = false;
+    if (!built || std::memcmp(built_for, GamePalette.rgb, sizeof(built_for)) != 0) {
+        Palette_create_table(&GamePalette, table, 0, 256, 35);
+        std::memcpy(built_for, GamePalette.rgb, sizeof(built_for));
+        built = true;
+    }
+    return table;
+}
+
+// Translates the art rectangle (ax, ay, aw, ah) of the square through a colour table: every art
+// pixel, or (checker) every other one.
+void shade_rect(Buffer* dest, int32_t tx, int32_t ty, int32_t s, int32_t ax, int32_t ay, int32_t aw, int32_t ah,
+                const uint8_t* table, bool checker) {
+    const int32_t cw = g_art.cell_width;
+    const int32_t l = std::max(tx + ax * s / cw, dest->clip.left), r = std::min(tx + (ax + aw) * s / cw, dest->clip.right);
+    const int32_t t = std::max(ty + ay * s / cw, dest->clip.top), b = std::min(ty + (ay + ah) * s / cw, dest->clip.bottom);
+    for (int32_t y = t; y < b; y++) {
+        uint8_t* dst = dest->data + (size_t)y * dest->stride;
+        const int32_t v = (y - ty) * cw / s;
+        for (int32_t x = l; x < r; x++)
+            if (!checker || (((x - tx) * cw / s + v) & 1) == 0) dst[x] = table[dst[x]];
+    }
+}
+
 // Black or white, whichever contrasts more with faction f's flag fill.
 int32_t contrast_ink(int32_t f) {
     const uint8_t* c = GamePalette.rgb[FactionColorFill[f & 7] & 0xFF];
@@ -267,6 +295,59 @@ int32_t glyphs(Buffer* dest, const char* text, int32_t tx, int32_t ty, int32_t s
 
 // The neighbour across screen direction d (0 = up, clockwise), or nullptr off the map.
 MAP* neighbour(int32_t x, int32_t y, int32_t d) { return tile_at(x + kDirX[d], y + kDirY[d]); }
+
+// Relief between land tiles of different altitude, lit from the top left. A raised tile is
+// bevelled: along a lower neighbour below, a cliff face two art rows per 1000 m (at most four) in
+// shadow with darker streaks under a sunlit rim; along a lower neighbour above or to the left, a
+// sunlit edge (a solid row or column, then a dithered one per further level); along a lower
+// neighbour to the right, a shaded edge. A tile below its upper or left neighbour lies in that
+// one's shadow: a solid row or column, then a dithered band as wide as the cliff.
+void draw_relief(Buffer* dest, int32_t x, int32_t y, int32_t px, int32_t py, int32_t s, int32_t f) {
+    MAP* sq = tile_at(x, y);
+    const int32_t n = g_art.cell_width, alt = sq->climate >> 5;
+    const uint8_t* light = light_table();
+    for (int32_t e = 0; e < 4; e++) {
+        MAP* nb = neighbour(x, y, e * 2);
+        if (!nb || is_ocean(nb) || unexplored(nb, f)) continue;
+        const int32_t dh = alt - (nb->climate >> 5);
+        if (!dh) continue;
+        const int32_t lv = std::min(2, std::abs(dh)), k = lv * 2;
+        switch (e) {
+        case 0:  // up
+            if (dh > 0) {
+                shade_rect(dest, px, py, s, 0, 0, n, 1, light, false);
+                shade_rect(dest, px, py, s, 0, 1, n, lv, light, true);
+            } else {
+                shade_rect(dest, px, py, s, 0, 0, n, 1, ShadowTable, false);
+                shade_rect(dest, px, py, s, 0, 1, n, k, ShadowTable, true);
+            }
+            break;
+        case 1:  // right
+            if (dh > 0) {
+                shade_rect(dest, px, py, s, n - 1, 0, 1, n, ShadowTable, false);
+                shade_rect(dest, px, py, s, n - 1 - lv, 0, lv, n, ShadowTable, true);
+            }
+            break;
+        case 2:  // down: the cliff face
+            if (dh > 0) {
+                shade_rect(dest, px, py, s, 0, n - k, n, k, ShadowTable, false);
+                for (int32_t u = 1; u < n; u += 3)
+                    shade_rect(dest, px, py, s, u, n - k + (u & 1), 1, k - (u & 1), ShadowTable, false);
+                shade_rect(dest, px, py, s, 0, n - k - 1, n, 1, light, false);
+            }
+            break;
+        default:  // left
+            if (dh > 0) {
+                shade_rect(dest, px, py, s, 0, 0, 1, n, light, false);
+                shade_rect(dest, px, py, s, 1, 0, lv, n, light, true);
+            } else {
+                shade_rect(dest, px, py, s, 0, 0, 1, n, ShadowTable, false);
+                shade_rect(dest, px, py, s, 1, 0, k, n, ShadowTable, true);
+            }
+            break;
+        }
+    }
+}
 
 int32_t variant(int32_t x, int32_t y) { return ((x * 7 + y * 13 + (x >> 2) * 5) >> 1) & 1; }
 
@@ -635,6 +716,8 @@ int32_t draw_tile(Buffer* dest, uint8_t* win, int32_t f, int32_t zoom, int32_t s
         if (items & BIT_ROAD) draw_connections(dest, x, y, px, py, s, f, BIT_ROAD | BIT_MAGTUBE, kRoad, -1);
         if (items & BIT_MAGTUBE) draw_connections(dest, x, y, px, py, s, f, BIT_MAGTUBE, kTube, -1);
     }
+
+    if (!ocean) draw_relief(dest, x, y, px, py, s, f);
 
     // Resources and specials.
     if (zoom > -8 && !surveyed_only) {
