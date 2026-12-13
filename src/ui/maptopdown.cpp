@@ -457,7 +457,7 @@ int32_t draw_tile(Buffer* dest, uint8_t* win, int32_t f, int32_t zoom, int32_t s
 
     // Relief, vegetation, rivers.
     if (!ocean && !(items & BIT_FUNGUS)) {
-        if (rocky == 2) blit(dest, alt >= 5 ? kMountains : kRocks, px, py, s);
+        if (rocky == 2) blit(dest, kRocks, px, py, s);  // (no peaks by altitude: cell 18 is not drawn)
         else if (rocky == 1) blit(dest, kHills, px, py, s);
     }
     if (!ocean && (items & BIT_RIVER)) {
@@ -666,7 +666,7 @@ uint8_t overview_color(int32_t x, int32_t y, int32_t f) {
     uint8_t c = 255;
     if (items & BIT_FUNGUS) c = avg_color(ocean ? kFungusSea : kFungusLand);
     else if (ocean) c = avg_color(kOcean + std::min(2, alt));
-    else if (rocky == 2) c = avg_color(alt >= 5 ? kMountains : kRocks);
+    else if (rocky == 2) c = avg_color(kRocks);
     else if (items & BIT_FOREST) c = avg_color(kForest);
     if (c == 255) c = avg_color(kLand + rain);
     return c == 255 ? 0 : c;

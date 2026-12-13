@@ -36,6 +36,8 @@ C = {
     'grn_d': (22, 50, 22), 'grn': (56, 104, 40), 'grn_l': (120, 170, 70),
     'gry_d': (54, 58, 58), 'gry': (150, 156, 152), 'gry_l': (216, 222, 214),
     'black': (0, 0, 0),
+    # mouse cursors
+    'yel': (248, 220, 56), 'yel_d': (204, 140, 24), 'brn': (92, 56, 24), 'wht': (240, 240, 232),
 }
 
 BAYER = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]
@@ -461,6 +463,137 @@ def menu(small):
     return a
 
 
+# ---- mouse cursors (Cursor.pcx: 12 cursors of 32 x 32 at x = 1 + 33 i, y = 1) --------------------
+# The game finds each cursor's hot spot from marks in the row above and the column left of its cell;
+# those rows are kept from the game's file, and each chunky cursor is drawn with its point on the
+# game's hot spot.
+
+HOT = {1: (7, 6), 2: (7, 6), 3: (7, 6), 4: (16, 21), 5: (16, 15), 8: (18, 17), 9: (23, 9), 10: (16, 16),
+       11: (16, 16)}
+ARROW = [  # pointing up-left, its point at (0, 0)
+    "kkkkk",
+    "kyyyk",
+    "kyyk",
+    "kyyyk",
+    "kykyyk",
+    "kk kyyk",
+    "    kyyk",
+    "     kyYk",
+    "      kk",
+]
+
+
+def cursors():
+    a = Art(1024, 768, KEEP)
+
+    def cell(i):
+        x0 = 1 + 33 * i
+        a.rect(x0, 1, x0 + 32, 33, CLEAR)
+        return x0
+
+    def paint(i, rows, key, ox, oy):
+        x0 = cell(i)
+        for v, row in enumerate(rows):
+            for u, ch in enumerate(row):
+                if ch != ' ':
+                    x, y = ox + 2 * u, oy + 2 * v
+                    for dy in range(2):
+                        for dx in range(2):
+                            if 0 <= x + dx < 32 and 0 <= y + dy < 32:
+                                a.set(x0 + x + dx, 1 + y + dy, key[ch])
+
+    def field(i, fn):
+        """Art pixels coloured by fn(du, dv) (art units from the hot spot; None: clear)."""
+        hx, hy = HOT[i]
+        rows = []
+        for v in range(16):
+            rows.append(''.join(fn(u + 0.5 - hx / 2, v + 0.5 - hy / 2) or ' ' for u in range(16)))
+        keys = {ch: ch for row in rows for ch in row}
+        key = {'k': 'black', 'r': 'red_l', 'R': 'red', 'g': 'gry', 'G': 'gry_d', 'w': 'wht', 'y': 'yel',
+               'Y': 'yel_d'}
+        paint(i, rows, {c: key[c] for c in keys if c != ' '}, 0, 0)
+
+    def go(i, rows, key):
+        hx, hy = HOT[i]
+        paint(i, rows, key, hx - 1, hy - 1)
+
+    yellow = {'k': 'black', 'y': 'yel', 'Y': 'yel_d', 'b': 'brn', 'o': 'org'}
+    go(1, ARROW, yellow)  # go to
+    go(2, [r.replace('yyk', 'byk') if n >= 4 else r for n, r in enumerate(ARROW)], yellow)
+    go(3, ARROW, {'k': 'black', 'y': 'c1', 'Y': 't1'})
+    a_rows = ARROW[:]
+    a_rows[1] = "kyoyk"
+    go(3, a_rows, {'k': 'black', 'y': 'c1', 'Y': 't1', 'o': 'org'})
+    # base rally point: the arrow pointing up-right, smaller
+    small = [r.ljust(8)[::-1] for r in ARROW[:7]]
+    hx, hy = HOT[9]
+    paint(9, small, yellow, hx - 1 - 2 * 7, hy - 1)
+
+    def ring(d, lo, hi):
+        return lo <= d <= hi
+
+    def no(du, dv):
+        d = (du * du + dv * dv) ** 0.5
+        if ring(d, 4.6, 6.2) or (d < 4.6 and abs(du + dv) < 0.9):
+            return 'r'
+        if ring(d, 6.2, 7.0) or (ring(d, 3.8, 4.6) and abs(du + dv) >= 0.9):
+            return 'k'
+        return None
+    field(5, no)
+
+    def target(du, dv):
+        d = (du * du + dv * dv) ** 0.5
+        if d < 6.8 and (abs(du) < 0.6 or abs(dv) < 0.6):
+            return 'r'
+        if ring(d, 5.0, 6.2) or ring(d, 2.4, 3.3):
+            return 'g'
+        if ring(d, 6.2, 7.0):
+            return 'k'
+        return None
+    field(10, target)
+
+    import math as _m
+
+    def patrol(du, dv):
+        d = (du * du + dv * dv) ** 0.5
+        ang = (_m.atan2(dv, du) + _m.pi) / (2 * _m.pi) * 8
+        if d < 1.2:
+            return 'y'
+        if ring(d, 4.4, 6.0) and ang % 2 < 1.4:
+            return 'y' if d < 5.4 else 'Y'
+        if ring(d, 3.6, 6.8) and ang % 2 < 1.6:
+            return 'k'
+        return None
+    field(8, patrol)
+
+    def chute(du, dv):
+        if dv < -1.5:  # canopy
+            d = (du * du + (dv + 1.5) ** 2) ** 0.5
+            if d <= 6:
+                return 'w' if int(du + 8) % 3 else 'g'
+            if d <= 6.8:
+                return 'k'
+            return None
+        if -1.5 <= dv < 0 and abs(abs(du) - 4 * (-dv + 0.2) / 1.5) < 0.6:
+            return 'G'  # cords
+        if 0 <= dv < 2 and abs(du) < 1.2:
+            return 'R'
+        if 0 <= dv < 2.8 and abs(du) < 2:
+            return 'k'
+        return None
+    field(4, chute)
+
+    def missiles(du, dv):
+        for cy in (-2.5, 2.5):
+            if abs(dv - cy) < 1.1 and -6 < du < 6:
+                return 'r' if du > 4 else 'g'
+            if abs(dv - cy) < 1.9 and -6.8 < du < 6.8:
+                return 'G' if du < -5 else 'k'
+        return None
+    field(11, missiles)
+    return a
+
+
 def build_all(folder):
     folder = Path(folder)
     files = {
@@ -475,6 +608,7 @@ def build_all(folder):
         'iface_down_A.pcx': iface(311, False),
         'menu.pcx': menu(True),
         'menu2.pcx': menu(False),
+        'Cursor.pcx': cursors(),
     }
     for name, art in files.items():
         art.save(folder / name)

@@ -243,7 +243,7 @@ An unknown value warns and falls back to `game`.
 | 13 | sea fungus | replaces the ground cell |
 | 14 | unexplored | drawn alone, nothing on top |
 | 15 | unused | |
-| 16, 17, 18 | hills, rocks, mountains | rolling terrain; rocky below / above altitude 5 |
+| 16, 17, 18 | hills, rocks, mountains | rolling terrain; rocky terrain (cell 18 is reserved: not drawn for now) |
 | 19, 20 | forest, two variants | |
 | 21–30 | farm, soil enricher, mine, solar collector, condenser, echelon mirror, borehole, sensor, bunker, airbase | |
 | 31–33 | kelp, tidal harness, mining platform | sea improvements |

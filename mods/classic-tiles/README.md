@@ -14,6 +14,8 @@ read or copied.
 - Interface art: `console2_A.pcx`, `console_A.pcx`, `console_x2_a.pcx`, `console_x_a.pcx`,
   `interface.pcx`, `iface_up*_A.pcx`, `iface_down*_A.pcx`, `menu.pcx`, `menu2.pcx`. They replace
   the game files of the same names and sizes.
+- `Cursor.pcx`: the mouse cursors (go-to arrow, rally point, targets...) as chunky pixel art, drawn
+  by `ui.py` on the game's hot spots.
 - `font_body.pcx`, `font.pcx`: pixel fonts that replace the game's fonts (drawn by `font.py`).
 
 ## How the map looks

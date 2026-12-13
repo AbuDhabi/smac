@@ -13,6 +13,7 @@ are replaced by the owning faction's fill, frame and shadow colours (units and b
 
 The cell indices are listed in docs/MODDING.md (section 5.1) and in src/ui/maptopdown.cpp.
 """
+import math
 import random
 import sys
 from pathlib import Path
@@ -394,45 +395,69 @@ put(33, plat)
 
 # ---- resources and specials ---------------------------------------------------------------------
 
-nut = Cell(T, 120)  # a sheaf of grain
-for tx in (4, 6, 8, 10, 12):
-    nut.line(8, 13, tx, 5, 'crop_g')
-for tx in (4, 6, 8, 10, 12):
-    nut.rect(tx - 1, 2 + abs(tx - 8) // 2, tx, 5 + abs(tx - 8) // 2, 'crop')
-nut.hline(6, 10, 10, 'trunk')
-nut.outline('hill_d')
-put(34, nut)
+def sprite(seed, rows, key, edge):
+    """A cell painted from rows (padded to the cell width) and outlined in colour `edge`."""
+    c = Cell(T, seed)
+    c.paint([r.ljust(CELL)[:CELL] for r in rows], key)
+    c.outline(edge)
+    return c
 
-ore = Cell(T, 121)
-for cx, cy in ((6, 9), (10, 10), (8, 6)):
-    ore.disc(cx, cy, 2, 'rock')
-    ore.set(cx - 1, cy - 1, 'rock_l')
-ore.set(7, 9, 'yellow')
-ore.set(10, 9, 'cyan')
-ore.outline('rock_d')
-put(35, ore)
 
-energy = Cell(T, 122)  # a crystal
-energy.paint([
-    "                ",
-    "       w        ",
-    "      wcc       ",
-    "      wcc       ",
-    "     wccdd      ",
-    "     wccdd   w  ",
-    "    wcccddd wcd ",
-    "    wcccddd wcd ",
-    "     wccdd  wcd ",
-    "      wcd    d  ",
-    "       d        ",
-], {'w': 'white', 'c': 'cyan', 'd': 'cyan_d'})
-energy.outline('black')
+# Nutrients: a spiky green shrub.
+put(34, sprite(120, [
+    "",
+    "",
+    "     l    l",
+    "  l  l l  l  l",
+    "   l el e le l",
+    " l  leeleele  l",
+    "  l lelEeleel l",
+    "   eleeEelEele",
+    " leeleEeEleEeel",
+    "  eEeEeEEeEeEe",
+    "   EeEEEEEEEeE",
+    "    EEEEEEEEE",
+], {'l': 'rainy_l', 'e': 'leaf_l', 'E': 'leaf'}, 'leaf_d'))
+
+# Minerals: a cluster of blue crystals.
+put(35, sprite(121, [
+    "",
+    "        w",
+    "       wBb",
+    "   w   wBbd",
+    "  wBb  wBbd",
+    "  wBbd wBbd  w",
+    "  wBbd wBbbd wBd",
+    "   Bbd wBbbd wBd",
+    "   Bbd wBbbd  Bd",
+    "    bdwBBbbd bd",
+    "    bdwBbbbdbd",
+    "     dwBbbbd",
+    "      dbbdd",
+], {'w': 'white', 'B': 'river_l', 'b': 'river', 'd': 'deep_l'}, 'black'))
+
+# Energy: a yellow sunburst.
+energy = Cell(T, 122)
+for k in range(16):  # rays: long on the axes and diagonals, short between
+    a = k * math.pi / 8
+    r = 7 if k % 2 == 0 else 5
+    energy.line(8, 8, round(8 + r * math.cos(a)), round(8 + r * math.sin(a)), 'orange' if k % 2 else 'yellow')
+energy.disc(8, 8, 3, 'yellow')
+energy.set(7, 7, 'white')
+energy.set(7, 6, 'white')
+energy.set(6, 7, 'white')
+energy.outline('arid_x')
 put(36, energy)
 
+# Unity pod: a metal capsule seen from above, red lamps around its rim.
 pod = Cell(T, 123)
-pod.disc(8, 9, 4, 'metal_l')
-pod.rect(4, 8, 12, 10, 'red')
+pod.disc(8, 8, 5, 'metal')
+pod.disc(7, 7, 4, 'metal_l')
+pod.disc(8, 8, 2, 'metal')
 pod.set(7, 7, 'white')
+for k in range(8):
+    a = k * math.pi / 4
+    pod.set(round(8 + 4.6 * math.cos(a)), round(8 + 4.6 * math.sin(a)), 'red')
 pod.outline('metal_d')
 put(37, pod)
 
@@ -520,60 +545,44 @@ put(42, tc)
 # ---- coasts and fog -----------------------------------------------------------------------------
 
 
-def edge_cell(seed, side, depth_colours):
-    """Pixels along one edge (0 up, 1 right, 2 down, 3 left): depth_colours[k] k pixels in."""
+def edge_cell(seed, side):
+    """Surf along one edge of an ocean tile (0 up, 1 right, 2 down, 3 left): broken light water at
+    the shore, a few foam flecks a pixel out. No outline: the land's edge is the coast."""
     c = Cell(T, seed)
     for i in range(CELL):
-        jitter = c.rng.choice((0, 0, 1))
-        for k, colour in enumerate(depth_colours):
-            if k == len(depth_colours) - 1 and jitter:
-                continue
-            x, y = [(i, k), (15 - k, i), (i, 15 - k), (k, i)][side]
-            if colour is not None:
-                c.set(x, y, colour)
+        at = lambda k: [(i, k), (15 - k, i), (i, 15 - k), (k, i)][side]
+        if c.rng.random() < 0.75:
+            c.set(*at(0), 'wave')
+        if c.rng.random() < 0.2:
+            c.set(*at(1), 'foam' if c.rng.random() < 0.5 else 'wave')
     return c
 
 
 for e in range(4):
-    put(48 + e, edge_cell(160 + e, e, ['sand', 'sand_d', 'foam', 'wave']))
-
-
-def corner_cell(seed, corner, radius, colours, outside):
-    """A quarter disc in one corner (0 up-right, 1 down-right, 2 down-left, 3 up-left)."""
-    c = Cell(T, seed)
-    cx, cy = [(16, -1), (16, 16), (-1, 16), (-1, -1)][corner]
-    for y in range(CELL):
-        for x in range(CELL):
-            d = ((x - cx) ** 2 + (y - cy) ** 2) ** 0.5
-            for k, colour in enumerate(colours):
-                lo = radius - k - 1 if outside else radius + k
-                hi = radius - k if outside else radius + k + 1
-                if lo < d <= hi:
-                    c.set(x, y, colour)
-            if not outside and d <= radius:
-                c.set(x, y, colours[0])
-    return c
-
+    put(48 + e, edge_cell(160 + e, e))
 
 for k in range(4):
-    # Ocean tile with land only across a corner: a small beach in that corner.
-    c = corner_cell(170 + k, k, 3.2, ['sand', 'sand_d', 'foam', 'wave'], True)
+    # Ocean tile with land only across a corner: surf curling round that corner.
+    c = Cell(T, 170 + k)
     cx, cy = [(15, 0), (15, 15), (0, 15), (0, 0)][k]
     for y in range(CELL):
         for x in range(CELL):
-            if ((x - cx) ** 2 + (y - cy) ** 2) ** 0.5 <= 2.2:
-                c.set(x, y, 'sand')
+            d = ((x - cx) ** 2 + (y - cy) ** 2) ** 0.5
+            if d <= 1.5 or (d <= 2.5 and c.rng.random() < 0.6):
+                c.set(x, y, 'wave')
+            elif d <= 3.5 and c.rng.random() < 0.15:
+                c.set(x, y, 'foam')
     put(52 + k, c)
-    # Land tile with water on both sides of a corner: the corner rounded off into the sea.
+    # Land tile with water on both sides of a corner: the corner rounded off into shallow water.
     w = Cell(T, 180 + k)
     cx, cy = [(16, -1), (16, 16), (-1, 16), (-1, -1)][k]
     for y in range(CELL):
         for x in range(CELL):
             d = ((x - cx) ** 2 + (y - cy) ** 2) ** 0.5
-            if d <= 5.5:
-                w.set(x, y, 'shelf' if d <= 4.5 else 'foam')
-            elif d <= 6.5:
-                w.set(x, y, 'sand')
+            if d <= 4.5:
+                w.set(x, y, 'shelf' if w.rng.random() < 0.85 else 'shelf_l')
+            elif d <= 5.5 and w.rng.random() < 0.75:
+                w.set(x, y, 'wave')
     put(56 + k, w)
 
 for e in range(4):  # fog fringe toward unexplored tiles
@@ -592,7 +601,7 @@ UKEY = {'F': FILL, 'R': FRAME, 'S': SHADOW, 'k': 'black', 'w': 'white', 'g': 'gr
         'l': 'grey_l', 's': 'skin', 'c': 'cyan', 'C': 'cyan_d', 'y': 'yellow', 'o': 'orange', 'r': 'red',
         'b': 'trunk', 'm': 'metal', 'M': 'metal_d', 'L': 'metal_l', 'p': 'fung', 'P': 'fung_d',
         'q': 'fung_l', 'u': 'purple', 'e': 'leaf', 'E': 'leaf_d', 'h': 'hill', 'H': 'hill_d',
-        'a': 'sea_l', 'A': 'shelf_l'}
+        'a': 'sea_l', 'A': 'shelf_l', 'O': 'glow', 'd': 'red_d'}
 
 
 def unit(index, rows):
@@ -871,24 +880,7 @@ unit(110, [  # sea former: a boat with a crane
     "                ",
     "                ",
 ])
-unit(111, [  # alien artifact
-    "                ",
-    "                ",
-    "                ",
-    "          w     ",
-    "         wcc    ",
-    "        wcccC   ",
-    "       wcccccC  ",
-    "      wcccwcccC ",
-    "       CcccccC  ",
-    "        CcccC   ",
-    "         CcC    ",
-    "          C     ",
-    "        uuuuu   ",
-    "       uuuuuuu  ",
-    "                ",
-    "                ",
-])
+# (the alien artifact, 111, is drawn after the fungal tower: the old tower recoloured)
 unit(112, [  # mind worms
     "                ",
     "                ",
@@ -979,7 +971,7 @@ unit(116, [  # spore launcher
     "                ",
     "                ",
 ])
-unit(117, [  # fungal tower
+OLD_TOWER = [  # a fungus spire; recoloured cyan it is the alien artifact
     "                ",
     "         PP     ",
     "        PqpP    ",
@@ -993,6 +985,25 @@ unit(117, [  # fungal tower
     "      PpppppkP  ",
     "     PqpppppppP ",
     "     PpppppppkP ",
+    "    PPPPPPPPPPPP",
+    "                ",
+    "                ",
+]
+unit(111, [r.translate(str.maketrans('Ppq', 'Ccw')) for r in OLD_TOWER])
+unit(117, [  # fungal tower: a fungus keep with an orange crenellated top
+    "                ",
+    "      dd dd dd  ",
+    "      Oo Oo Oo  ",
+    "      OooOooOo  ",
+    "      oooooooo  ",
+    "      dddddddd  ",
+    "      PqpppppP  ",
+    "      PqppkppP  ",
+    "      PqppkppP  ",
+    "      PqpppppP  ",
+    "     PqpppppppP ",
+    "     PqppppppkP ",
+    "    PqpppppppkP ",
     "    PPPPPPPPPPPP",
     "                ",
     "                ",

@@ -195,7 +195,7 @@ TEST_CASE("mods: shipped Classic Tiles mod") {
                   Art{"console_x2_a.pcx", 800, 600}, Art{"console_x_a.pcx", 800, 600}, Art{"iface_up2_A.pcx", 535, 96},
                   Art{"iface_down2_A.pcx", 535, 96}, Art{"iface_up_A.pcx", 311, 96}, Art{"iface_down_A.pcx", 311, 96},
                   Art{"menu.pcx", 800, 259}, Art{"menu2.pcx", 800, 259},
-                  Art{"font.pcx", 128, 128}, Art{"font_body.pcx", 96, 96}}) {
+                  Art{"Cursor.pcx", 1024, 768}, Art{"font.pcx", 128, 128}, Art{"font_body.pcx", 96, 96}}) {
         CAPTURE(a.file);
         std::ifstream in(dir / a.file, std::ios::binary);
         std::string b((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
