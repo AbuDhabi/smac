@@ -41,6 +41,8 @@ C = {
     'skn_l': (240, 196, 156), 'hair_k': (34, 26, 20), 'pur': (120, 70, 150), 'alien': (150, 210, 200),
     'alien_d': (80, 150, 150),
     'yel': (248, 220, 56), 'yel_d': (204, 140, 24), 'brn': (92, 56, 24), 'wht': (240, 240, 232),
+    # citizens
+    'vis': (110, 230, 90), 'pale': (186, 214, 226), 'pale_d': (120, 160, 180), 'cream': (244, 232, 200),
 }
 
 BAYER = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]
@@ -760,108 +762,201 @@ def icons_pcx():
     return a
 
 
-# Citizens: (skin, skin shade, hair, hat / None, body, mouth -1 frown .. 1 smile, angry brows, extra)
+# Citizens, as the game files order them: moods talent, worker, drone, superdrone (two looks each),
+# then the specialists in alphax.txt #CITIZENS order. Each keeps the original's colour theme:
+# (field, field shade, skin, skin shade, hair, body, mouth -1 frown .. 1 smile, gear).
 CITIZENS = {
-    'worker0': ('skn', 'skn_d', 'brn', None, 'gry', 0, False, None),
-    'worker1': ('skn_d', 'brn', 'hair_k', None, 'gry_d', 0, False, None),
-    'talent0': ('skn', 'skn_d', 'brn', 'yel', 'b2', 1, False, None),
-    'talent1': ('skn_d', 'brn', 'hair_k', 'yel', 'b2', 1, False, None),
-    'drone0': ('red_l', 'red', 'hair_k', None, 'red_d', -1, False, None),
-    'drone1': ('red_l', 'red', 'red_d', None, 'red_d', -1, False, None),
-    'super0': ('red', 'red_d', 'black', None, 'black', -1, True, None),
-    'super1': ('red', 'red_d', 'red_d', None, 'black', -1, True, None),
-    # specialists: technician, librarian, engineer, doctor, thinker, transcend, empath (game order)
-    'spec0': ('skn', 'skn_d', 'brn', 'org', 'org_d', 0, False, None),
-    'spec1': ('skn', 'skn_d', 'gry', None, 'pur', 0, False, 'glasses'),
-    'spec2': ('skn_d', 'brn', 'hair_k', 'yel', 'yel_d', 0, False, None),
-    'spec3': ('skn', 'skn_d', 'brn', 'wht', 'wht', 0, False, 'cross'),
-    'spec4': ('skn', 'skn_d', 'gry_l', None, 'p2', 0, False, 'glasses'),
-    'spec5': ('skn_l', 'skn', 'wht', None, 'wht', 1, False, 'halo'),
-    'spec6': ('skn', 'skn_d', 'brn', 'grn', 'grn_d', 1, False, None),
+    'talent0': ('b2', 'b1', 'skn', 'skn_d', 'brn', 'b3', 1, 'visor'),
+    'talent1': ('b2', 'b1', 'skn_d', 'brn', 'hair_k', 'b3', 1, 'visor'),
+    'worker0': ('yel_d', 'brn', 'skn', 'skn_d', 'brn', 'gry_d', 0, 'hardhat'),
+    'worker1': ('yel_d', 'brn', 'skn_d', 'brn', 'hair_k', 'gry_d', 0, 'hardhat'),
+    'drone0': ('red_d', 'n0', 'red_l', 'red', None, 'red', -1, 'brows'),
+    'drone1': ('red_d', 'n0', 'red_l', 'red', None, 'red', -1, 'brows'),
+    'super0': ('red_l', 'red', 'red', 'red_d', None, 'black', -1, 'teeth'),
+    'super1': ('red_l', 'red', 'red', 'red_d', None, 'black', -1, 'teeth'),
+    # technician (energy): sealed helmet, green visor, filter mask
+    'spec0': ('gry_d', 'n1', 'skn', 'skn_d', None, 'gry', 0, 'tech'),
+    # doctor (psych): white cap with a red cross, surgical mask
+    'spec1': ('gry_l', 'gry', 'skn', 'skn_d', None, 'wht', 0, 'doctor'),
+    # librarian (research): leather cap, round spectacles, grey beard
+    'spec2': ('m3', 'm1', 'skn', 'skn_d', None, 'brn', 0, 'librarian'),
+    # engineer (energy, research): striped hard helmet, respirator with yellow filters
+    'spec3': ('org', 'org_d', 'skn', 'skn_d', None, 'org_d', 0, 'engineer'),
+    # empath (economy, psych): pale serene face, closed eyes, glowing hair
+    'spec4': ('b3', 'b2', 'pale', 'pale_d', 'wht', 'b2', 1, 'empath'),
+    # thinker (research, psych): pale face under a branching crest
+    'spec5': ('m4', 'm2', 'pale', 'pale_d', None, 'gry_l', 0, 'thinker'),
+    # transcend (everything): a radiant figure, arms spread
+    'spec6': ('cream', 'yel', None, None, None, None, 0, 'transcend'),
 }
 
 
 def citizen(a, x0, y0, w, h, kind, alien=False):
-    """One citizen portrait in the w x h screen rectangle at (x0, y0): a simple face on a dark field,
-    drawn in 2x2 blocks on the file's even grid (the odd edge column or row is border)."""
-    skin, shade, hair, hat, body, mouth, angry, extra = CITIZENS[kind]
+    """One citizen portrait in the w x h screen rectangle at (x0, y0), drawn in 2x2 blocks on the
+    file's even grid (the odd edge column or row is border)."""
+    field, field_d, skin, shade, hair, body, mouth, gear = CITIZENS[kind]
+    red = kind.startswith(('drone', 'super'))
+    if alien and skin and not red and gear not in ('empath', 'thinker'):
+        skin, shade = 'alien', 'alien_d'
     if alien:
-        skin, shade = ('alien', 'alien_d') if not kind.startswith(('drone', 'super')) else ('red_l', 'red')
-        hair = None
+        hair = None if gear != 'empath' else hair
     a.rect(x0, y0, x0 + w, y0 + h, 'n0')
     bx, by = x0 + (x0 & 1), y0 + (y0 & 1)
     W, H = (x0 + w - bx) // 2, (y0 + h - by) // 2
-    cx, cy = (W - 1) / 2, H * 0.47
-    rx, ry = W * 0.30, H * (0.34 if alien else 0.30)
-    eye_y, mouth_y = round(cy), round(cy + ry * 0.55)
-    ex = max(1, round(rx * 0.45))
+    g = [[field] * W for _ in range(H)]
+    inner = lambda u, v: 0 < u < W - 1 and 0 < v < H - 1
+
+    def dot(u, v, c):
+        if inner(u, v):
+            g[v][u] = c
+
+    # The field: the theme colour with a darker lower band.
     for v in range(H):
         for u in range(W):
-            c = 'n1' if 0 < u < W - 1 and 0 < v < H - 1 else 'n0'
-            # shoulders
-            sx, sy = (u - cx) / (W * 0.46), (v - H) / (H * 0.30)
-            if sx * sx + sy * sy <= 1 and 0 < u < W - 1 and v < H - 1:
-                c = body
-            dx, dy = (u - cx) / rx, (v - cy) / ry
-            if abs(u - cx) <= rx * 0.35 and cy + ry * 0.8 <= v <= cy + ry * 1.35 and c != 'n0':
-                c = shade  # neck
-            if dx * dx + dy * dy <= 1:
-                c = shade if dx > 0.55 else skin
-                if hair and dy < -0.45:
-                    c = hair
-                if hat and dy < -0.25:
-                    c = hat
-            elif hair and (dx * dx + dy * dy <= 1.35) and dy < 0.1 and not alien:
-                c = hair
-            if extra == 'halo' and abs(dx * dx + (dy + 0.9) ** 2 * 4 - 1.2) < 0.35 and dy < -0.7:
-                c = 'yel'
-            a.rect(bx + u * 2, by + v * 2, bx + u * 2 + 2, by + v * 2 + 2, c)
-    def dot(u, v, c):
-        if 0 < u < W - 1 and 0 < v < H - 1:
-            a.rect(bx + u * 2, by + v * 2, bx + u * 2 + 2, by + v * 2 + 2, c)
-    l, r = round(cx - ex), round(cx + ex)
-    if alien:  # large dark eyes
-        for e in (l, r):
-            dot(e, eye_y, 'black')
-            dot(e, eye_y - 1, 'black')
+            if v > H * 0.62:
+                g[v][u] = field_d if (u + v) % 2 or v > H * 0.75 else field
+    cx = (W - 1) / 2
+    if gear == 'transcend':
+        hy = H * 0.24
+        fig = set()
+        for v in range(H):
+            for u in range(W):
+                dx = u - cx
+                head = dx * dx + (v - hy) ** 2 <= (W * 0.11) ** 2 + 0.6
+                torso = abs(dx) <= W * 0.09 + 0.3 and hy < v <= H * 0.62
+                arm = abs((v - H * 0.40) + abs(dx) * 0.35) <= 0.7 and abs(dx) <= W * 0.40
+                leg = H * 0.58 <= v <= H * 0.86 and abs(abs(dx) - (v - H * 0.58) * 0.55) <= 0.75
+                if head or torso or arm or leg:
+                    fig.add((u, v))
+        for v in range(H):
+            for u in range(W):
+                r = ((u - cx) ** 2 + (v - H * 0.45) ** 2) ** 0.5
+                if r < W * 0.45:
+                    g[v][u] = 'yel' if r < W * 0.3 else 'wht'
+        for u, v in fig:
+            for du in (-1, 0, 1):
+                for dv in (-1, 0, 1):
+                    if (u + du, v + dv) not in fig:
+                        dot(u + du, v + dv, 'org_l')
+        for u, v in fig:
+            dot(u, v, 'org')
     else:
-        dot(l, eye_y, 'black')
-        dot(r, eye_y, 'black')
-    if angry:
-        dot(l - 1, eye_y - 2, 'black')
-        dot(l, eye_y - 1, 'black')
-        dot(r + 1, eye_y - 2, 'black')
-        dot(r, eye_y - 1, 'black')
-    if extra == 'glasses':
-        for e in (l, r):
-            dot(e - 1, eye_y, 'b3')
-            dot(e + 1, eye_y, 'b3')
-        dot(round(cx), eye_y, 'b3')
-    if extra == 'cross' and hat:
-        hy = round(cy - ry * 0.75)
-        dot(round(cx), hy, 'red')
-        dot(round(cx), hy - 1, 'red')
-        dot(round(cx) - 1, hy, 'red')
-        dot(round(cx) + 1, hy, 'red')
-    ml, mr = round(cx - ex * 0.7), round(cx + ex * 0.7)
-    for u in range(ml, mr + 1):
-        dot(u, mouth_y, 'red_d' if not kind.startswith(('drone', 'super')) else 'black')
-    if mouth:  # corners up (smile) or down (frown)
-        dot(ml - 1, mouth_y - mouth, 'red_d' if mouth > 0 else 'black')
-        dot(mr + 1, mouth_y - mouth, 'red_d' if mouth > 0 else 'black')
+        cy = H * 0.45
+        rx, ry = W * 0.30, H * (0.34 if alien else 0.30)
+        eye_y, mouth_y = round(cy), round(cy + ry * 0.55)
+        ex = max(1, round(rx * 0.45))
+        l, r = round(cx - ex), round(cx + ex)
+        for v in range(H):
+            for u in range(W):
+                dx, dy = (u - cx) / rx, (v - cy) / ry
+                d = dx * dx + dy * dy
+                sx, sy = (u - cx) / (W * 0.46), (v - H) / (H * 0.30)
+                if sx * sx + sy * sy <= 1:
+                    g[v][u] = body
+                if abs(u - cx) <= rx * 0.35 and cy + ry * 0.8 <= v <= cy + ry * 1.35:
+                    g[v][u] = shade  # neck
+                if gear == 'empath' and 1 < d <= 1.7 and dy < 0.3:
+                    g[v][u] = 'wht' if d <= 1.35 else 'b3'
+                if d <= 1:
+                    g[v][u] = shade if dx > 0.55 else skin
+                    if hair and dy < -0.45:
+                        g[v][u] = hair
+                elif hair and gear != 'empath' and d <= 1.35 and dy < 0.1:
+                    g[v][u] = hair
+                # headgear over the top of the head
+                big = (dx / 1.12) ** 2 + (dy / 1.1) ** 2 <= 1
+                if gear == 'hardhat' and big and dy < -0.3:
+                    g[v][u] = 'yel'
+                if gear == 'hardhat' and abs(dy + 0.3) < 0.18 and abs(dx) <= 1.3:
+                    g[v][u] = 'yel_d'
+                if gear == 'tech' and big and dy < -0.15:
+                    g[v][u] = 'gry_l'
+                if gear == 'engineer' and big and dy < -0.25:
+                    g[v][u] = 'org_l' if abs(u - cx) <= 0.6 else 'wht'
+                if gear == 'doctor' and big and dy < -0.4:
+                    g[v][u] = 'wht'
+                if gear == 'librarian' and big and dy < -0.35:
+                    g[v][u] = 'brn'
+                # masks and beards over the lower face
+                if d <= 1 and dy > 0.25:
+                    if gear == 'doctor':
+                        g[v][u] = 'c1' if dx < 0.55 else 't1'
+                    if gear in ('tech', 'engineer'):
+                        g[v][u] = 'gry' if dx < 0.55 else 'gry_d'
+                if gear == 'librarian' and dy > 0.3 and (d <= 1.15 or (abs(dx) < 0.7 and dy < 1.25)):
+                    g[v][u] = 'gry_l'
+        if gear == 'thinker':  # a branching crest: a stem and three pairs of tines
+            top = round(cy - ry)
+            for k in range(1, 4):
+                for side in (-1, 1):
+                    u0 = round(cx + side * (k * 0.6 + 0.6))
+                    dot(u0, top - k, 'brn')
+                    dot(u0 + side, top - k - 1 if k < 3 else top - k, 'brn')
+                    dot(round(cx + side * 0.5), top - k + 1, 'brn')
+        # eyes
+        if gear in ('visor', 'tech'):
+            for u in range(l - 1, r + 2):
+                dot(u, eye_y, 'c2' if gear == 'visor' else 'vis')
+            if gear == 'visor':  # headset: an earpiece and a microphone arm
+                dot(round(cx - rx) - 1, eye_y, 'gry_l')
+                dot(round(cx - rx), eye_y + 1, 'gry')
+                dot(round(cx - rx) + 1, mouth_y, 'gry')
+        elif gear == 'empath':
+            for e in (l, r):
+                dot(e, eye_y, 'pale_d')
+                dot(e + (1 if e == r else -1), eye_y, 'pale_d')
+        elif alien and not red:
+            for e in (l, r):
+                dot(e, eye_y, 'black')
+                dot(e, eye_y - 1, 'black')
+        else:
+            dot(l, eye_y, 'black')
+            dot(r, eye_y, 'black')
+        if gear == 'hardhat':  # goggles pushed up on the brim
+            hy = round(cy - ry * 0.3) - 1
+            for e in (l, r):
+                dot(e, hy, 'c2')
+        if gear == 'librarian':
+            for e in (l, r):
+                for du, dv in ((-1, 0), (1, 0), (0, -1)):
+                    dot(e + du, eye_y + dv, 'gry_l')
+                dot(e, eye_y, 'c1')
+        if gear == 'engineer':
+            fy = round(cy + ry * 0.6)
+            dot(round(cx - rx * 0.75), fy, 'yel')
+            dot(round(cx + rx * 0.75), fy, 'yel')
+        if gear == 'doctor':
+            hy = round(cy - ry * 0.8)
+            for du, dv in ((0, 0), (0, -1), (-1, 0), (1, 0), (0, 1)):
+                dot(round(cx) + du, hy + dv, 'red')
+        if gear in ('brows', 'teeth'):
+            for e, s in ((l, -1), (r, 1)):
+                dot(e + s, eye_y - 2, 'black')
+                dot(e, eye_y - 1, 'black')
+        if gear not in ('tech', 'engineer', 'doctor', 'librarian'):
+            ml, mr = round(cx - ex * 0.7), round(cx + ex * 0.7)
+            ink = 'black' if red else 'red_d'
+            for u in range(ml, mr + 1):
+                dot(u, mouth_y, 'wht' if gear == 'teeth' and ml < u < mr else ink)
+            if mouth:
+                dot(ml - 1, mouth_y - mouth, ink)
+                dot(mr + 1, mouth_y - mouth, ink)
+    for v in range(H):
+        for u in range(W):
+            a.rect(bx + u * 2, by + v * 2, bx + u * 2 + 2, by + v * 2 + 2, g[v][u] if inner(u, v) else 'n0')
 
 
 def citizen_sheets():
     """newicons.pcx and aliencit.pcx citizens (src/ui/basewin_draw.cpp load_resource_icons); the
     rest of both sheets kept."""
-    kinds = ['worker0', 'worker1', 'talent0', 'talent1', 'drone0', 'drone1', 'super0', 'super1']
+    kinds = ['talent0', 'talent1', 'worker0', 'worker1', 'drone0', 'drone1', 'super0', 'super1']
     kinds += ['spec%d' % i for i in range(7)]
     n = Art(800, 600, KEEP)
     for i, k in enumerate(kinds):
         citizen(n, 1 + i * 0x27, 0x1F5, 0x26, 0x30, k)
         citizen(n, 0x2C + i * 0x1F, 0x1CA, 0x1E, 0x26, k)
     al = Art(441, 107, KEEP)
-    akinds = ['worker0', 'talent0', 'drone0', 'super0'] + ['spec%d' % i for i in range(7)]
+    akinds = ['talent0', 'worker0', 'drone0', 'super0'] + ['spec%d' % i for i in range(7)]
     for i, k in enumerate(akinds):
         citizen(al, 1 + i * 0x1F, 1, 0x1E, 0x26, k, alien=True)
         citizen(al, 1 + i * 0x27, 0x29, 0x26, 0x30, k, alien=True)
