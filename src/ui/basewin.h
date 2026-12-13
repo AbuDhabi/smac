@@ -321,6 +321,8 @@ ADDR_NATIVE(0x415080) void THISCALL BaseWin_draw_queue(uint8_t* self, int32_t fl
 ADDR_NATIVE(0x415B20) void THISCALL BaseWin_draw_info(uint8_t* self, int32_t flag);
 ADDR_NATIVE(0x415730) void THISCALL BaseWin_draw_misc(uint8_t* self, int32_t flag);
 ADDR_NATIVE(0x40F0F0) void THISCALL pfncDrawCityMap(uint8_t* self, int32_t flag);
+// The top-left of the top-down resource map's 5 x 5 squares in the map pane (MapTopdown_ui).
+void city_map_origin(const UiRect& m, int32_t* x0, int32_t* y0);
 ADDR_NATIVE(0x414B40) void THISCALL BaseWin_draw_pop(uint8_t* self, int32_t flag);
 ADDR_NATIVE(0x40FCC0) void THISCALL BaseWin_draw_facilities(uint8_t* self, int32_t flag);
 ADDR_NATIVE(0x410870) void THISCALL BaseWin_draw_commerce(uint8_t* self, int32_t flag);

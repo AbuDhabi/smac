@@ -1,7 +1,8 @@
 // Top-down map renderer for graphics mods (docs/MODDING.md): square tiles, mod tilesheet art.
 // It keeps the engine's map coordinates, wrapping and input dispatch; the diamond grid is turned by
-// 45 degrees so every tile is a square (engine/mapgeom.h). Only the map views use it: the world
-// map pane, the base window, the go-to preview and the status panes keep the isometric renderer.
+// 45 degrees so every tile is a square (engine/mapgeom.h). The map views use it through the MapWin
+// dispatch; the interface's pictures of the map (the world map pane, the status panes, the base
+// window's resource map and support map) call the MapTopdown_ui functions below.
 #pragma once
 #include <cstdint>
 
@@ -13,7 +14,7 @@ struct Buffer;
 // changed and a diagnostic is printed.
 bool MapTopdown_init(const TopdownArt& art);
 // Whether this map window is drawn top-down: the style is on and it is one of the map views
-// (MapWins); the world map, the base window's overview and the go-to preview stay isometric.
+// (MapWins).
 bool MapTopdown_active(uint8_t* win);
 
 // Geometry and drawing entry points dispatched to from the MapWin code.
@@ -44,3 +45,31 @@ void MapTopdown_draw_veh(Buffer* dest, uint8_t* win, int32_t veh_id, int32_t px,
 void MapTopdown_draw_base(Buffer* dest, uint8_t* win, int32_t base_id, int32_t px, int32_t py);
 // The blinking map cursor over its tile.
 void MapTopdown_draw_cursor(Buffer* dest, uint8_t* win, int32_t x, int32_t y);
+
+// ---- the interface's pictures of the map ----
+// Whether the interface draws its map pictures top-down (the style is on and the sheet loaded).
+bool MapTopdown_ui();
+// The square size of interface pictures: the art at twice its size, the interface's pixel size.
+int32_t MapTopdown_ui_size();
+// One tile, unit or base on a square of size s at (px, py), as faction f knows the map.
+void MapTopdown_draw_tile(Buffer* dest, int32_t f, int32_t x, int32_t y, int32_t px, int32_t py, int32_t s);
+void MapTopdown_draw_unit(Buffer* dest, int32_t veh_id, int32_t px, int32_t py, int32_t s);
+void MapTopdown_draw_base_marker(Buffer* dest, int32_t base_id, int32_t px, int32_t py, int32_t s);
+// A worked tile's nutrients, minerals and energy along the bottom of its square.
+void MapTopdown_draw_yields(Buffer* dest, int32_t px, int32_t py, int32_t s, const int32_t yields[3]);
+
+// An overview of the planet: one block of k x k pixels per tile, turned as the map views are, in
+// the rectangle (left, top, width, height) around tile (center_x, center_y).
+struct TopdownOverview {
+    int32_t left = 0, top = 0, width = 0, height = 0;
+    int32_t center_x = 0, center_y = 0, k = 1;
+};
+// The largest block size at which the whole planet fits the rectangle's height.
+TopdownOverview MapTopdown_overview_fit(int32_t left, int32_t top, int32_t width, int32_t height, int32_t cx,
+                                        int32_t cy);
+void MapTopdown_draw_overview(Buffer* dest, const TopdownOverview& o, int32_t f);
+// The block of a tile (its nearest copy), and the tile under a point (false: off the planet).
+void MapTopdown_overview_to_point(const TopdownOverview& o, int32_t x, int32_t y, int32_t* px, int32_t* py);
+bool MapTopdown_overview_to_tile(const TopdownOverview& o, int32_t px, int32_t py, int32_t* x, int32_t* y);
+// The outline of what map view `win` shows.
+void MapTopdown_overview_draw_view(Buffer* dest, const TopdownOverview& o, uint8_t* win);

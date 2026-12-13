@@ -304,9 +304,20 @@ work without changes.
 
 ### 5.3 Which windows are top-down
 
-Only the main map views (`MapWins[0..7]`) use the top-down style. The world map, the base window's
-map, the design workshop preview and the status panes keep the isometric renderer. The world map
-draws the main view's area as a turned square.
+The main map views (`MapWins[0..7]`) use the top-down style through the MapWin dispatch below.
+The interface's other pictures of the map call `MapTopdown_ui()` and draw squares at the
+interface's pixel size (the art at 2x, `MapTopdown_ui_size()`):
+
+- the world map pane: the planet turned by 45° like the views, one k x k block per tile (k the
+  largest that fits the whole planet's height), centred on the main view, whose outline is a
+  plain rectangle; a round map repeats to the sides. Clicks map back through the same geometry;
+- the status panes: the tile under the cursor as its square, and units and bases (the unit pane
+  and the stack row) as the map draws them, flag included;
+- the base window's resource map: the base's 21 tiles as a 5 x 5 block without its corners, worked
+  tiles with their nutrients / minerals / energy as coloured digits; clicks pick tiles by square;
+- the base window's support map: the world map's overview, centred on the base.
+
+The design workshop preview keeps the isometric renderer.
 
 Integration points, all dispatching on `MapTopdown_active(win)`:
 

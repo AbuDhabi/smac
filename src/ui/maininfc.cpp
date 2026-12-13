@@ -378,8 +378,13 @@ void THISCALL StatusWin_draw_active(uint8_t* self, int32_t veh_id, int32_t base_
         shown_base = -1;
         Buffer_set_clip(c, &r);
         int32_t pw = zoom_or(0x4B, 100);
-        veh_draw(c, veh_id, (r.right - pw - r.left) / 2 + x0, top, -4, 0x48, 0);
-        veh_draw(c, veh_id, x0, top, 0, 0x1800, 0);
+        if (MapTopdown_ui()) {  // the unit as the map draws it, flag included
+            const int32_t s = MapTopdown_ui_size();
+            MapTopdown_draw_unit(c, veh_id, x0 + (w - s) / 2, top + (zoom_or(0x38, 0x4B) - s) / 2, s);
+        } else {
+            veh_draw(c, veh_id, (r.right - pw - r.left) / 2 + x0, top, -4, 0x48, 0);
+            veh_draw(c, veh_id, x0, top, 0, 0x1800, 0);
+        }
         Buffer_set_font(c, &g_font[0], nullptr, nullptr, nullptr);
         VEH& v = Vehs[veh_id];
         int32_t y = zoom_or(0x38, 0x4B) + 8 + top;
@@ -672,13 +677,20 @@ void THISCALL StatusWin_draw_status(uint8_t* self, int32_t atk, int32_t def, int
             std::string s = lbl(0x300);
             Buffer_write_cent_l_7(c, s.c_str(), &r, (int32_t)s.size());
         } else {
-            ZoomDenom = 100;
-            ZoomNum = r.right - r.left - 4;
-            MapWin_gen_terrain_poly(c, nullptr, 0, (GameState & STATE_OMNISCIENT_VIEW) ? -1 : CurrentPlayerFaction, 0,
-                                    0x621, x, y, r.left + 2, r.top + 1);
-            ZoomNum = -1;
-            ZoomDenom = -1;
-            py = (r.right - r.left) / 2 + 3 + r.top;
+            if (MapTopdown_ui()) {  // the tile's square at the interface's pixel size
+                const int32_t s = MapTopdown_ui_size();
+                MapTopdown_draw_tile(c, (GameState & STATE_OMNISCIENT_VIEW) ? -1 : CurrentPlayerFaction, x, y,
+                                     r.left + (r.right - r.left - s) / 2, r.top + 2, s);
+                py = r.top + s + 5;
+            } else {
+                ZoomDenom = 100;
+                ZoomNum = r.right - r.left - 4;
+                MapWin_gen_terrain_poly(c, nullptr, 0, (GameState & STATE_OMNISCIENT_VIEW) ? -1 : CurrentPlayerFaction,
+                                        0, 0x621, x, y, r.left + 2, r.top + 1);
+                ZoomNum = -1;
+                ZoomDenom = -1;
+                py = (r.right - r.left) / 2 + 3 + r.top;
+            }
             if (!sw(0x15A8)) tile_words(c, x, y, &r, &py, lh);
             else tile_numbers(c, x, y, r.left, &py, lh);
         }
@@ -747,8 +759,13 @@ void THISCALL StatusWin_draw_status(uint8_t* self, int32_t atk, int32_t def, int
     int32_t n = 0;
     if (b >= 0) {
         n = 1;
-        base_draw(c, b, cx + 0xB, cy - 1, -8, 0x40);
-        base_draw(c, b, cx, cy - 1, 0, 0x1800);
+        if (MapTopdown_ui()) {
+            const int32_t s = MapTopdown_ui_size();
+            MapTopdown_draw_base_marker(c, b, cx + (cell - s) / 2, cy, s);
+        } else {
+            base_draw(c, b, cx + 0xB, cy - 1, -8, 0x40);
+            base_draw(c, b, cx, cy - 1, 0, 0x1800);
+        }
         spot_add(&g_spots, b, 0xB, cx, cy, cell + 5, rh);
         if (b == sel_base) {
             UiRect hb{cx - 2, cy - 2, cx + cell + 2, cy + rh + 2};
@@ -763,8 +780,13 @@ void THISCALL StatusWin_draw_status(uint8_t* self, int32_t atk, int32_t def, int
         for (; v >= 0 && n < fit; n++, v = Vehs[v].next_veh_id_stack) {
             UiRect clip{cx - 2, cy - 2, cx + cell + 2, cy + rh + 2};
             Buffer_set_clip(c, &clip);
-            veh_draw(c, v, cx + 0xB, cy - 1, -8, 0x400, 0);
-            veh_draw(c, v, cx, cy - 1, 0, 0x1800, 0);
+            if (MapTopdown_ui()) {
+                const int32_t s = MapTopdown_ui_size();
+                MapTopdown_draw_unit(c, v, cx + (cell - s) / 2, cy, s);
+            } else {
+                veh_draw(c, v, cx + 0xB, cy - 1, -8, 0x400, 0);
+                veh_draw(c, v, cx, cy - 1, 0, 0x1800, 0);
+            }
             Buffer_set_font(c, &g_font[0], nullptr, nullptr, nullptr);
             const VEH& u = Vehs[v];
             int32_t order = (int8_t)u.order;
@@ -895,6 +917,16 @@ Buffer g_world_map;  // the world map MapWin's canvas (WorldWin + 0x152C, + 0x19
 Buffer g_world_terr;  // + 0xFA4: the terrain image
 Buffer g_world_final;  // + 0xA1C: with the bases
 int32_t g_world_ox = 0, g_world_oy = 0;  // +0x239C4 / +0x239C8: the image's offset in the pane
+// The top-down style's world map (MapTopdown_ui): the planet turned as the map views are, centred
+// on what the main view shows.
+TopdownOverview world_overview() {
+    UiRect pane = main_interface().world_map;
+    uint8_t* main = MapWins[0];
+    const bool view = main && ui_mapwin_native(main);
+    return MapTopdown_overview_fit(pane.left, pane.top, pane.right - pane.left, pane.bottom - pane.top,
+                                   view ? map_win(main).center_x : MapAreaX / 2,
+                                   view ? map_win(main).center_y : MapAreaY / 2);
+}
 }  // namespace
 
 // WorldWin_tile_to_pixel (0x4C44E0): pane coordinates of a tile; 1 when off the map.
@@ -908,6 +940,12 @@ int32_t worldwin_tile_to_pixel(int32_t x, int32_t y, int32_t* px, int32_t* py) {
     else if (maxy < y) y = maxy;
     if (y < 0 || y >= MapAreaY || x < 0 || x >= MapAreaX) return 1;
     UiRect pane = main_interface().world_map;
+    if (MapTopdown_ui()) {
+        MapTopdown_overview_to_point(world_overview(), x, y, px, py);
+        *px -= pane.left;
+        *py -= pane.top;
+        return 0;
+    }
     int32_t w = pane.right - pane.left, h = pane.bottom - pane.top;
     if (!g_world_ox && !g_world_oy) {
         *px = w * x / MapAreaX;
@@ -923,6 +961,14 @@ void worldwin_draw() { worldwin_draw_to(canvas()); }
 
 // WorldWin_on_redraw (0x4C3EC0) into a main interface's canvas at the pane +0xCFC.
 void worldwin_draw_to(Buffer* c) {
+    if (MapTopdown_ui()) {
+        const TopdownOverview o = world_overview();
+        UiRect all{0, 0, c->width, c->height};
+        Buffer_set_clip(c, &all);
+        MapTopdown_draw_overview(c, o, (GameState & STATE_OMNISCIENT_VIEW) ? -1 : CurrentPlayerFaction);
+        MapTopdown_overview_draw_view(c, o, MapWins[0]);
+        return;
+    }
     uint8_t* map = &WorldWin + 0x152C;
     int32_t q4 = (((ZoomNum < 1 ? 6 : ZoomNum * 0x32 / ZoomDenom) + 1) >> 2) * 4;
     int32_t w = (MapAreaX / 2) * q4 * 2, h = (MapAreaY / 2 - 2) * q4;
@@ -1347,6 +1393,7 @@ void THISCALL StatusWin_arrow_right(uint8_t*) {
 // WorldWin_pixel_to_tile (0x4C43F0): the tile under a point of the world map pane; 1 when none.
 int32_t worldwin_pixel_to_tile(int32_t px, int32_t py, int32_t* tx, int32_t* ty) {
     UiRect pane = main_interface().world_map;
+    if (MapTopdown_ui()) return MapTopdown_overview_to_tile(world_overview(), px + pane.left, py + pane.top, tx, ty) ? 0 : 1;
     int32_t w, h;
     if (!g_world_ox && !g_world_oy) {
         w = pane.right - pane.left;

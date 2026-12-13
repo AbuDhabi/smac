@@ -22,6 +22,7 @@
 #include "engine/tech.h"
 #include "engine/text.h"
 #include "engine/veh.h"
+#include "ui/maptopdown.h"
 #include "ui/basewin_internal.h"
 #include "ui/tutwin.h"
 #include "ui/console.h"
@@ -72,6 +73,15 @@ void set_specialist_type(int32_t i, int32_t type) {
 
 int32_t THISCALL BaseWin_farm_get(uint8_t* self, int32_t x, int32_t y) {
     const UiRect& m = base_win().rect_map;
+    if (MapTopdown_ui()) {  // draw_city_map_topdown's squares
+        const int32_t s = MapTopdown_ui_size();
+        int32_t x0, y0;
+        city_map_origin(m, &x0, &y0);
+        if (x < x0 || y < y0) return -1;
+        const int32_t a = (x - x0) / s - 2, b = (y - y0) / s - 2;
+        if (a > 2 || b > 2 || (std::abs(a) == 2 && std::abs(b) == 2)) return -1;
+        return radius_move(a + b, b - a, 0x15);
+    }
     x += (0xC0 - (m.right - m.left) / 2) - m.left;
     if (x < 0 || x >= 0x180) return -1;
     y -= m.top;

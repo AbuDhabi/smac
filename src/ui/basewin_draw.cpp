@@ -11,6 +11,7 @@
 #include "engine/zoc.h"
 #include "engine/tech.h"
 #include <algorithm>
+#include "ui/maptopdown.h"
 #include "ui/font_text.h"
 #include "ui/sprites.h"
 #include "ui/texture.h"
@@ -1380,6 +1381,53 @@ const int32_t kCityDy[21] = {-3, -3, -2, -2, -2, -1, -1, -1, -1, 0, 0, 0, 1, 1, 
 
 }  // namespace
 
+void city_map_origin(const UiRect& m, int32_t* x0, int32_t* y0) {
+    const int32_t s = MapTopdown_ui_size();
+    *x0 = m.left + (m.right - m.left - 5 * s) / 2;
+    *y0 = m.top + (m.bottom - m.top - 5 * s) / 2;
+}
+
+// The resource map in the top-down style: the base's 21 tiles as squares at the interface's pixel
+// size (a 5 x 5 block without its corners), with the same markers as the isometric map: tiles
+// worked by another base tinted, foreign units and the base drawn, and the worked tiles' yields.
+static void draw_city_map_topdown(const UiRect& m) {
+    Buffer* c = bwc();
+    BASE& b = cur_base();
+    const int32_t s = MapTopdown_ui_size();
+    int32_t x0, y0;
+    city_map_origin(m, &x0, &y0);
+    for (int32_t k = 0; k < 21; k++) {
+        const int32_t dx = kCityDx[k], dy = kCityDy[k];
+        int32_t x = b.x + dx;
+        if (!(MapToggleFlat & 1)) x = (x % MapAreaX + MapAreaX) % MapAreaX;
+        const int32_t y = b.y + dy;
+        if (y < 0 || y >= MapAreaY || x < 0 || x >= MapAreaX) continue;
+        int32_t i = 0;
+        for (int32_t j = 0; j < 0x15; j++)
+            if (dx == TableOffsetX[j] && dy == TableOffsetY[j]) i = j;
+        const uint32_t tf = (uint32_t)BaseTileFlags[i];
+        if (tf & 2) continue;
+        const int32_t px = x0 + ((dx - dy) / 2 + 2) * s, py = y0 + ((dx + dy) / 2 + 2) * s;
+        MapTopdown_draw_tile(c, (uint8_t)b.faction_id, x, y, px, py, s);
+        if (tf & 0x20) polygon_dest(c, &TileCorners[0][0], 4, mem::host(0x6F0F7C));
+        if (!(tf & 4) && i != 0) {
+            if (tf & 8) {
+                int32_t v = veh_at(x, y);
+                if (v >= 0) MapTopdown_draw_unit(c, v, px, py, s);
+            } else if (tf & 0x10) {
+                polygon_dest(c, &TileCorners[0][0], 4, mem::host(0x6F0F7C));
+            }
+        } else {
+            int32_t bid = base_at(x, y);
+            if (bid >= 0) MapTopdown_draw_base_marker(c, bid, px, py, s);
+        }
+        if (!(b.worked_tiles & (1u << i))) continue;
+        int32_t res[3];
+        for (int32_t t = 0; t < 3; t++) res[t] = resource_yield(t, (uint8_t)b.faction_id, CurrentBaseID, x, y);
+        MapTopdown_draw_yields(c, px, py, s, res);
+    }
+}
+
 // Buffer_write_right_l_5 (0x5DD3C0-): len characters ending at x.
 int32_t buffer_write_right(Buffer* b, const char* text, int32_t x, int32_t y, int32_t len) {
     if (!text) return x;
@@ -1443,6 +1491,8 @@ void THISCALL pfncDrawCityMap(uint8_t* self, int32_t flag) {
     if (psych || support) {
         if (psych) BaseWin_draw_psych(self, flag);
         else BaseWin_draw_support(self, flag);
+    } else if (MapTopdown_ui()) {
+        draw_city_map_topdown(m);
     } else {
         int32_t q = ZoomNum < 1 ? 0x32 : ZoomNum * 0x32 / ZoomDenom;
         q = (q + 1) / 4;  // FP-free: truncation toward zero as the original's sar with rounding
@@ -1690,6 +1740,15 @@ void THISCALL BaseWin_draw_support(uint8_t* self, int32_t) {
     UiRect saved = c->clip;
     Buffer_set_clip(c, &m);
     Buffer_fill_3(c, &m, 0);
+    if (MapTopdown_ui()) {  // the planet turned as the map views are, centred on the base
+        const BASE& b = Bases[CurrentBaseID];
+        TopdownOverview o =
+            MapTopdown_overview_fit(m.left, m.top, m.right - m.left, m.bottom - m.top, b.x, b.y);
+        MapTopdown_draw_overview(c, o, (GameState & STATE_OMNISCIENT_VIEW) ? -1 : (uint8_t)b.faction_id);
+        Buffer_set_clip(c, &saved);
+        ui_invalidate();
+        return;
+    }
     uint8_t* map = self + 0x1E674;
     int32_t w = m.right - m.left, h = m.bottom - m.top;
     if (w <= 0 || h <= 0) return;

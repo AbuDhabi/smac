@@ -177,9 +177,9 @@ int32_t cell_count() {
 // Draws the art rectangle (ax, ay, aw, ah) of a cell so that the cell's art pixel (ax, ay) lands at
 // art position (ox, oy) of the destination square (tx, ty, size s). Art pixels are scaled to s / cell
 // width with nearest sampling; transparent pixels are skipped and the faction markers take faction
-// f's colours.
+// f's colours (or every opaque pixel `ink`, when that is set).
 void blit(Buffer* dest, int32_t index, int32_t tx, int32_t ty, int32_t s, int32_t f = 0, int32_t ax = 0,
-          int32_t ay = 0, int32_t aw = -1, int32_t ah = -1, int32_t ox = 0, int32_t oy = 0) {
+          int32_t ay = 0, int32_t aw = -1, int32_t ah = -1, int32_t ox = 0, int32_t oy = 0, int32_t ink = -1) {
     if (index < 0 || index >= cell_count()) return;
     const int32_t cw = g_art.cell_width, ch = g_art.cell_height;
     if (aw < 0) aw = cw;
@@ -197,7 +197,8 @@ void blit(Buffer* dest, int32_t index, int32_t tx, int32_t ty, int32_t s, int32_
         for (int32_t x = l; x < r; x++) {
             uint8_t p = src[sx0 + (x - tx) * cw / s - ox + ax];
             if (p == kKey) continue;
-            if (p == kFill) p = fill;
+            if (ink >= 0) p = (uint8_t)ink;
+            else if (p == kFill) p = fill;
             else if (p == kFrame) p = frame;
             else if (p == kShadow) p = shadow;
             dst[x] = p;
@@ -232,9 +233,10 @@ void dither_dark(Buffer* dest, int32_t tx, int32_t ty, int32_t s) {
     }
 }
 
-// Text in the sheet's pixel font at art position (ax, ay); returns the width in art pixels.
+// Text in the sheet's pixel font at art position (ax, ay) (in colour `ink` when set); returns the
+// width in art pixels.
 int32_t glyphs(Buffer* dest, const char* text, int32_t tx, int32_t ty, int32_t s, int32_t ax, int32_t ay,
-               bool measure = false) {
+               bool measure = false, int32_t ink = -1) {
     int32_t x = ax;
     for (const char* c = text; *c; c++) {
         int32_t g = -1;
@@ -245,7 +247,7 @@ int32_t glyphs(Buffer* dest, const char* text, int32_t tx, int32_t ty, int32_t s
         else if (ch == '-') g = kGlyph + 36;
         else if (ch == '*') g = kGlyph + 37;
         else if (ch == '/') g = kGlyph + 38;
-        if (g >= 0 && !measure) blit(dest, g, tx, ty, s, 0, 0, 0, 3, 5, x, ay);
+        if (g >= 0 && !measure) blit(dest, g, tx, ty, s, 0, 0, 0, 3, 5, x, ay, ink);
         x += 4;
     }
     return x - ax - 1;
@@ -303,8 +305,8 @@ bool MapTopdown_init(const TopdownArt& art) {
 }
 
 bool MapTopdown_active(uint8_t* win) {
-    // Only the map views (the main view and the detail views): the world map, the base window's
-    // overview and the go-to preview lay out the whole planet for the isometric grid.
+    // Only the map views (the main view and the detail views); the interface's other pictures of
+    // the map use the MapTopdown_ui functions.
     if (ui_map_style() != MapStyle::kTopdown || !win) return false;
     for (uint8_t* w : MapWins)
         if (w == win) return true;
@@ -390,13 +392,23 @@ void MapTopdown_view_corners(uint8_t* win, int32_t xs[4], int32_t ys[4]) {
     }
 }
 
+namespace {
+int32_t draw_tile(Buffer* dest, uint8_t* win, int32_t f, int32_t zoom, int32_t s, int32_t x, int32_t y, int32_t px,
+                  int32_t py);
+}  // namespace
+
 int32_t MapTopdown_gen_tile(Buffer* dest, uint8_t* win, int32_t f, int32_t options, int32_t zoom, int32_t x, int32_t y,
                             int32_t px, int32_t py) {
     (void)options;
+    return draw_tile(dest, win, f, zoom, win ? map_win(win).tile_w : tile_size_for_zoom(zoom), x, y, px, py);
+}
+
+namespace {
+int32_t draw_tile(Buffer* dest, uint8_t* win, int32_t f, int32_t zoom, int32_t s, int32_t x, int32_t y, int32_t px,
+                  int32_t py) {
     MAP* sq = tile_at(x, y);
     if (!sq || !g_ready) return 0;
     match_palette();
-    const int32_t s = win ? map_win(win).tile_w : tile_size_for_zoom(zoom);
     if (px >= dest->clip.right || py >= dest->clip.bottom || px + s <= dest->clip.left || py + s <= dest->clip.top)
         return 1;  // outside a partial redraw
 
@@ -526,10 +538,9 @@ int32_t MapTopdown_gen_tile(Buffer* dest, uint8_t* win, int32_t f, int32_t optio
     return 1;
 }
 
-void MapTopdown_draw_veh(Buffer* dest, uint8_t* win, int32_t v, int32_t px, int32_t py) {
+void draw_unit(Buffer* dest, int32_t v, int32_t px, int32_t py, int32_t s) {
     if (!g_ready || v < 0) return;
     match_palette();
-    const int32_t s = map_win(win).tile_w;
     const VEH& veh = Vehs[v];
     const UNIT& u = Units[veh.unit_id];
     const int32_t triad = Chassis[u.chassis_id].triad;
@@ -587,10 +598,9 @@ void MapTopdown_draw_veh(Buffer* dest, uint8_t* win, int32_t v, int32_t px, int3
     }
 }
 
-void MapTopdown_draw_base(Buffer* dest, uint8_t* win, int32_t b, int32_t px, int32_t py) {
+void draw_base_marker(Buffer* dest, int32_t b, int32_t px, int32_t py, int32_t s) {
     if (!g_ready || b < 0) return;
     match_palette();
-    const int32_t s = map_win(win).tile_w;
     const BASE& base = Bases[b];
     MAP* sq = tile_at(base.x, base.y);
     const int32_t pop = base.pop_size, f = base.faction_id & 7;
@@ -604,6 +614,195 @@ void MapTopdown_draw_base(Buffer* dest, uint8_t* win, int32_t b, int32_t px, int
     art_rect(dest, px, py, s, 0, 0, w + 2, 7, FactionColorFrame[f]);
     art_rect(dest, px, py, s, 1, 1, w, 5, FactionColorFill[f]);
     glyphs(dest, text, px, py, s, 1, 1);
+}
+
+// ---- the overview map (one block of k x k pixels per tile) ----------------------------------------
+
+// The average colour of a cell's opaque pixels, as a game palette index (255: none), for the
+// current game palette.
+uint8_t g_avg[kCellCount];
+uint8_t g_avg_for[256][3];
+bool g_avg_ok = false;
+
+uint8_t avg_color(int32_t index) {
+    match_palette();
+    if (!g_avg_ok || std::memcmp(g_avg_for, GamePalette.rgb, sizeof(g_avg_for)) != 0) {
+        for (int32_t i = 0; i < kCellCount; i++) {
+            g_avg[i] = 255;
+            if (i >= cell_count()) continue;
+            const int32_t cw = g_art.cell_width, ch = g_art.cell_height;
+            const int32_t sx0 = (i % g_art.columns) * cw, sy0 = (i / g_art.columns) * ch;
+            int32_t sum[3] = {0, 0, 0}, n = 0;
+            for (int32_t y = 0; y < ch; y++)
+                for (int32_t x = 0; x < cw; x++) {
+                    uint8_t p = g_sheet.data[(size_t)(sy0 + y) * g_sheet.stride + sx0 + x];
+                    if (p == kKey || p == kFill || p == kFrame || p == kShadow) continue;
+                    for (int32_t c = 0; c < 3; c++) sum[c] += GamePalette.rgb[p][c];
+                    n++;
+                }
+            if (n)
+                g_avg[i] = (uint8_t)Palette_get_nearest_palette_index(&GamePalette, sum[0] / n, sum[1] / n,
+                                                                      sum[2] / n, 1);
+        }
+        std::memcpy(g_avg_for, GamePalette.rgb, sizeof(g_avg_for));
+        g_avg_ok = true;
+    }
+    return g_avg[index];
+}
+
+// The colour of a tile on the overview map as faction f knows it.
+uint8_t overview_color(int32_t x, int32_t y, int32_t f) {
+    MAP* sq = tile_at(x, y);
+    if (!sq) return 0;
+    if (unexplored(sq, f)) return (uint8_t)Palette_get_nearest_palette_index(&GamePalette, 0, 0, 0, 1);
+    if ((sq->items & BIT_BASE_IN_TILE) && knows(sq, f)) {
+        int32_t b = base_at(x, y);
+        if (b >= 0) return (uint8_t)FactionColorFill[Bases[b].faction_id & 7];
+    }
+    const bool ocean = is_ocean(sq), surveyed_only = !knows(sq, f);
+    const uint32_t items = surveyed_only ? 0 : known_items(sq, f);
+    const int32_t alt = sq->climate >> 5, rocky = surveyed_only ? 0 : sq->val3 >> 6;
+    const int32_t rain = surveyed_only ? 0 : std::min(2, (sq->climate & 0x18) >> 3);
+    uint8_t c = 255;
+    if (items & BIT_FUNGUS) c = avg_color(ocean ? kFungusSea : kFungusLand);
+    else if (ocean) c = avg_color(kOcean + std::min(2, alt));
+    else if (rocky == 2) c = avg_color(alt >= 5 ? kMountains : kRocks);
+    else if (items & BIT_FOREST) c = avg_color(kForest);
+    if (c == 255) c = avg_color(kLand + rain);
+    return c == 255 ? 0 : c;
+}
+
+mapgeom::TopdownView overview_view(const TopdownOverview& o) {
+    mapgeom::TopdownView v;
+    v.center_x = o.center_x;
+    v.center_y = o.center_y;
+    v.tile = std::max(1, o.k);
+    v.width = o.width;
+    v.height = o.height;
+    v.map_width = MapAreaX;
+    v.map_height = MapAreaY;
+    v.flat = (MapToggleFlat & 1) != 0;
+    return v;
+}
+}  // namespace
+
+void MapTopdown_draw_veh(Buffer* dest, uint8_t* win, int32_t v, int32_t px, int32_t py) {
+    draw_unit(dest, v, px, py, map_win(win).tile_w);
+}
+
+void MapTopdown_draw_base(Buffer* dest, uint8_t* win, int32_t b, int32_t px, int32_t py) {
+    draw_base_marker(dest, b, px, py, map_win(win).tile_w);
+}
+
+bool MapTopdown_ui() { return ui_map_style() == MapStyle::kTopdown && g_ready; }
+
+int32_t MapTopdown_ui_size() { return std::max(1, g_art.cell_width) * 2; }
+
+void MapTopdown_draw_tile(Buffer* dest, int32_t f, int32_t x, int32_t y, int32_t px, int32_t py, int32_t s) {
+    draw_tile(dest, nullptr, f, 0, s, x, y, px, py);
+}
+
+void MapTopdown_draw_unit(Buffer* dest, int32_t veh_id, int32_t px, int32_t py, int32_t s) {
+    draw_unit(dest, veh_id, px, py, s);
+}
+
+void MapTopdown_draw_base_marker(Buffer* dest, int32_t base_id, int32_t px, int32_t py, int32_t s) {
+    draw_base_marker(dest, base_id, px, py, s);
+}
+
+void MapTopdown_draw_yields(Buffer* dest, int32_t px, int32_t py, int32_t s, const int32_t yields[3]) {
+    if (!g_ready) return;
+    // Nutrients, minerals, energy: the amounts in the resources' colours on a black strip along the
+    // bottom of the square (a grey 0 when the tile yields nothing).
+    static const uint8_t kRgb[4][3] = {{96, 216, 64}, {112, 160, 255}, {255, 216, 64}, {144, 144, 144}};
+    char text[3][8];
+    int32_t w[3], total = 1;
+    for (int32_t t = 0; t < 3; t++) {
+        std::snprintf(text[t], sizeof(text[t]), "%d", std::max(0, yields[t]));
+        w[t] = yields[t] > 0 ? glyphs(dest, text[t], px, py, s, 0, 0, true) + 1 : 0;
+        total += w[t];
+    }
+    const bool none = total == 1;
+    if (none) total = 5;
+    const int32_t cw = g_art.cell_width, ch = g_art.cell_height, top = ch - 7;
+    int32_t x = std::max(0, (cw - total) / 2);
+    art_rect(dest, px, py, s, x, top, total, 7, 0);
+    auto color = [](int32_t t) {
+        return Palette_get_nearest_palette_index(&GamePalette, kRgb[t][0], kRgb[t][1], kRgb[t][2], 1);
+    };
+    if (none) {
+        glyphs(dest, "0", px, py, s, x + 1, top + 1, false, color(3));
+        return;
+    }
+    for (int32_t t = 0; t < 3; t++) {
+        if (!w[t]) continue;
+        glyphs(dest, text[t], px, py, s, x + 1, top + 1, false, color(t));
+        x += w[t];
+    }
+}
+
+TopdownOverview MapTopdown_overview_fit(int32_t left, int32_t top, int32_t width, int32_t height, int32_t cx,
+                                        int32_t cy) {
+    TopdownOverview o;
+    o.left = left;
+    o.top = top;
+    o.width = width;
+    o.height = height;
+    if ((cx ^ cy) & 1) cx = cx > 0 ? cx - 1 : cx + 1;
+    o.center_x = cx;
+    o.center_y = cy;
+    // The whole planet turned by 45 degrees is a diamond (MapAreaX + MapAreaY) / 2 cells tall: the
+    // largest whole block size at which it fits the height. A round map repeats to the sides.
+    o.k = std::max(1, height / std::max(1, (MapAreaX + MapAreaY) / 2 + 1));
+    return o;
+}
+
+void MapTopdown_draw_overview(Buffer* dest, const TopdownOverview& o, int32_t f) {
+    if (!g_ready) return;
+    const mapgeom::TopdownView v = overview_view(o);
+    int32_t a0, a1, b0, b1;
+    mapgeom::visible_cells(v, &a0, &a1, &b0, &b1);
+    const UiRect pane{o.left, o.top, o.left + o.width, o.top + o.height};
+    const int32_t black = Palette_get_nearest_palette_index(&GamePalette, 0, 0, 0, 1);
+    for (int32_t b = b0; b <= b1; b++)
+        for (int32_t a = a0; a <= a1; a++) {
+            int32_t x, y, px, py;
+            mapgeom::cell_to_point(v, a, b, &px, &py);
+            const uint8_t c = mapgeom::cell_to_tile(v, a, b, &x, &y) ? overview_color(x, y, f) : (uint8_t)black;
+            const int32_t l = std::max(pane.left, o.left + px), r = std::min(pane.right, o.left + px + v.tile);
+            const int32_t t = std::max(pane.top, o.top + py), btm = std::min(pane.bottom, o.top + py + v.tile);
+            for (int32_t yy = t; yy < btm; yy++)
+                if (r > l) std::memset(dest->data + (size_t)yy * dest->stride + l, c, (size_t)(r - l));
+        }
+}
+
+void MapTopdown_overview_to_point(const TopdownOverview& o, int32_t x, int32_t y, int32_t* px, int32_t* py) {
+    mapgeom::tile_to_point(overview_view(o), x, y, px, py);
+    *px += o.left;
+    *py += o.top;
+}
+
+bool MapTopdown_overview_to_tile(const TopdownOverview& o, int32_t px, int32_t py, int32_t* x, int32_t* y) {
+    return mapgeom::point_to_tile(overview_view(o), px - o.left, py - o.top, x, y);
+}
+
+void MapTopdown_overview_draw_view(Buffer* dest, const TopdownOverview& o, uint8_t* win) {
+    // The main view's rectangle (the copies of the land a map width away on a round map keep none).
+    if (!win || !MapTopdown_active(win) || !ui_mapwin_native(win)) return;
+    const mapgeom::TopdownView mv = view(win);
+    int32_t px, py;
+    MapTopdown_overview_to_point(o, mv.center_x, mv.center_y, &px, &py);
+    const int32_t k = std::max(1, o.k), s = std::max(1, mv.tile);
+    const int32_t w = mv.width * k / s, h = mv.height * k / s;
+    const int32_t l = px + k / 2 - w / 2, t = py + k / 2 - h / 2;
+    const UiRect clip{o.left, o.top, o.left + o.width, o.top + o.height};
+    const UiRect saved = dest->clip;
+    Buffer_set_clip(dest, &clip);
+    Buffer_hline_2(dest, l, l + w - 1, t, 0xFF);
+    Buffer_hline_2(dest, l, l + w - 1, t + h - 1, 0xFF);
+    Buffer_vline_2(dest, l, t, t + h - 1, 0xFF);
+    Buffer_vline_2(dest, l + w - 1, t, t + h - 1, 0xFF);
+    Buffer_set_clip(dest, &saved);
 }
 
 void MapTopdown_draw_cursor(Buffer* dest, uint8_t* win, int32_t x, int32_t y) {
