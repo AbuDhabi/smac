@@ -246,6 +246,28 @@ void match_mod_palette(Buffer* self, const uint8_t* file_palette, const char* na
 }
 }  // namespace
 
+namespace {
+// [art] pixelate: every 2 x 2 block of the image (from its top-left) becomes its most common colour
+// (the top-left one on a tie), so detailed game art reads as the mod's chunky pixels.
+void pixelate(Buffer* self) {
+    for (int32_t y = 0; y + 1 < self->height; y += 2) {
+        uint8_t* a = self->data + (size_t)y * self->stride;
+        uint8_t* b = a + self->stride;
+        for (int32_t x = 0; x + 1 < self->width; x += 2) {
+            const uint8_t p[4] = {a[x], a[x + 1], b[x], b[x + 1]};
+            uint8_t best = p[0];
+            int32_t most = 0;
+            for (int32_t i = 0; i < 4; i++) {
+                int32_t n = 0;
+                for (int32_t j = 0; j < 4; j++) n += p[j] == p[i];
+                if (n > most) most = n, best = p[i];
+            }
+            a[x] = a[x + 1] = b[x] = b[x + 1] = best;
+        }
+    }
+}
+}  // namespace
+
 int32_t THISCALL Buffer_load_pcx(Buffer* self, const char* file, Palette* pal, int32_t offset, int32_t count) {
     if (!file) return 3;
     std::string name = file;
@@ -260,6 +282,7 @@ int32_t THISCALL Buffer_load_pcx(Buffer* self, const char* file, Palette* pal, i
     int32_t r = Buffer_load_pcx_2(self, data, (int32_t)size, pal, offset, count);
     if (r == 0 && !pal && size >= 0x300 && name[0] != '/' && platform::mod_art_sheet_palette(resolved))
         match_mod_palette(self, data + size - 0x300, name.c_str(), offset, count);
+    if (r == 0 && name[0] != '/' && platform::mod_pixelate(name.c_str())) pixelate(self);
     win32::free_file(data);
     return r;
 }

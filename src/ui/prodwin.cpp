@@ -37,6 +37,7 @@
 #include "engine/tech.h"
 #include "engine/veh.h"
 #include "platform/ui_platform.h"
+#include "ui/maptopdown.h"
 #include "ui/basewin_internal.h"
 #include "ui/scroll.h"
 #include "ui/font_text.h"
@@ -49,6 +50,7 @@
 #include "ui/win.h"
 
 Sprite* basewin_facility_picture(int32_t fac);  // basewin_draw.cpp
+void basewin_draw_facility(Buffer* c, int32_t fac, int32_t x, int32_t y, int32_t size, int32_t color);
 
 namespace {
 
@@ -262,23 +264,20 @@ void draw_cell(ProdWin* w, int32_t i) {
     if (!it->turns.empty()) Buffer_write_cent_l_7(c, it->turns.c_str(), &t, (int32_t)it->turns.size());
     if (id < 0) {
         int32_t s = w->ch * 3 / 7, fac = -id;
-        Sprite* sp = basewin_facility_picture(fac);
-        int32_t src = fac < 0x46 ? basewin_facility_picture(0)->full_width : basewin_facility_picture(0x46)->full_width;
-        int32_t od = BlitDestScale, os = BlitSourceScale;
-        BlitDestScale = s;
-        BlitSourceScale = src;
-        Sprite_draw_mono_2(sp, c, sp->key & 0xFF, (r.right - r.left) / 2 - s / 2 + r.left,
-                           (r.bottom - r.top) / 2 - s / 2 + r.top, color);
-        BlitDestScale = od;
-        BlitSourceScale = os;
+        basewin_draw_facility(c, fac, (r.right - r.left) / 2 - s / 2 + r.left, (r.bottom - r.top) / 2 - s / 2 + r.top, s,
+                              color);
     } else {
         int32_t s = w->ch * 2 / 3, hh = s * 0x4B / 100;
         int32_t fake = veh_fake(id, (uint8_t)Bases[CurrentBaseID].faction_id);
         int32_t angle = w->sel == i ? w->spin : 0;
         ZoomNum = s;
         ZoomDenom = 100;
-        if (veh_draw(c, fake, (r.right - r.left) / 2 - s / 2 + r.left, (r.bottom - r.top) / 2 - hh / 2 + r.top, 1, 0xCC,
-                     0)) {
+        if (MapTopdown_ui()) {  // the unit as the map draws it
+            const int32_t us = MapTopdown_ui_size();
+            MapTopdown_draw_unit(c, fake, (r.right - r.left) / 2 - us / 2 + r.left, (r.bottom - r.top) / 2 - us / 2 + r.top,
+                                 us);
+        } else if (veh_draw(c, fake, (r.right - r.left) / 2 - s / 2 + r.left, (r.bottom - r.top) / 2 - hh / 2 + r.top, 1,
+                            0xCC, 0)) {
             if (!w->scene_ready) {
                 Scene_ctor(&w->scene);
                 Scene_init(&w->scene);

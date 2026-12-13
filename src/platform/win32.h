@@ -62,6 +62,11 @@ void set_mod_roots(const std::vector<std::string>& roots);
 void set_mod_sheet_palette_roots(const std::vector<std::string>& roots);
 // True when host_path (a resolve_path result) is a file of such a mod.
 bool mod_art_sheet_palette(const char* host_path);
+// Game art drawn as 2 x 2 pixel blocks ([art] pixelate): lower-case names relative to the game
+// folder, '*' matching any run of characters.
+void set_mod_pixelate(const std::vector<std::string>& patterns);
+// True when the art file `name` (as the game asks for it) matches one of them.
+bool mod_pixelate(const char* name);
 // resolve_path without the mod folders: the file a mod's art replaces.
 const char* resolve_path_unmodded(const char* path, char* out, uint32_t out_size);
 }  // namespace platform

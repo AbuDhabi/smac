@@ -943,6 +943,44 @@ int32_t facility_mandate(int32_t fac) {
 
 Sprite* basewin_facility_picture(int32_t fac) { return facility_picture(fac); }
 
+// A facility or project picture as a silhouette `size` pixels wide in `color` at (x, y). In the
+// top-down style it is drawn at half the size and doubled, so its pixels match the interface's.
+void basewin_draw_facility(Buffer* c, int32_t fac, int32_t x, int32_t y, int32_t size, int32_t color) {
+    Sprite* sp = facility_picture(fac);
+    const int32_t src = fac < 0x46 ? facility_picture(0)->full_width : facility_picture(0x46)->full_width;
+    const int32_t od = BlitDestScale, os = BlitSourceScale;
+    if (!MapTopdown_ui()) {
+        BlitDestScale = size;
+        BlitSourceScale = src;
+        Sprite_draw_mono_2(sp, c, sp->key & 0xFF, x, y, color);
+    } else {
+        static Buffer half;
+        const int32_t hs = std::max(1, size / 2);
+        if (half.width != hs || half.height != hs) {
+            Buffer_ctor(&half);
+            Buffer_init(&half, hs, hs, 8, 0);
+        }
+        Buffer_fill_2(&half, 0);
+        UiRect all{0, 0, hs, hs};
+        Buffer_set_clip(&half, &all);
+        BlitDestScale = hs;
+        BlitSourceScale = src;
+        Sprite_draw_mono_2(sp, &half, sp->key & 0xFF, 0, 0, color == 0 ? 1 : color);
+        for (int32_t yy = 0; yy < hs * 2; yy++) {
+            const int32_t ty = y + yy;
+            if (ty < c->clip.top || ty >= c->clip.bottom) continue;
+            const uint8_t* s = half.data + (size_t)(yy / 2) * half.stride;
+            uint8_t* d = c->data + (size_t)ty * c->stride;
+            for (int32_t xx = 0; xx < hs * 2; xx++) {
+                const int32_t tx = x + xx;
+                if (s[xx / 2] && tx >= c->clip.left && tx < c->clip.right) d[tx] = s[xx / 2];
+            }
+        }
+    }
+    BlitDestScale = od;
+    BlitSourceScale = os;
+}
+
 void THISCALL BaseWin_draw_production(uint8_t* self, int32_t flag) {
     Buffer* c = mic();
     Font fa, fb;
@@ -1003,14 +1041,7 @@ void THISCALL BaseWin_draw_production(uint8_t* self, int32_t flag) {
     int32_t minerals, per, total;
     if (item < 0) {
         int32_t color = mandate_color(fac < 0x46 ? facility_mandate(fac) : 1);
-        Sprite* sp = facility_picture(fac);
-        int32_t ss = fac < 0x46 ? facility_picture(0)->full_width : facility_picture(0x46)->full_width;
-        int32_t od = BlitDestScale, os = BlitSourceScale;
-        BlitDestScale = 0x28;
-        BlitSourceScale = ss;
-        Sprite_draw_mono_2(sp, c, sp->key & 0xFF, cx - 0x14, cy - 0x14, color);
-        BlitDestScale = od;
-        BlitSourceScale = os;
+        basewin_draw_facility(c, fac, cx - 0x14, cy - 0x14, 0x28, color);
         r.top += 0x41;
         StrBuffer[0] = 0;
         cat(Strings_get(&StringTable, Facility[fac].name));
@@ -1035,7 +1066,10 @@ void THISCALL BaseWin_draw_production(uint8_t* self, int32_t flag) {
             Vehs[fake].morale = (uint8_t)(breed_mod(CurrentBaseID, (uint8_t)cur_base().faction_id) + 1);
         ZoomDenom = 100;
         ZoomNum = wide;
-        if (veh_draw(c, fake, cx - wide / 2, cy - hh / 2, 1, 0xCC, 0)) {
+        if (MapTopdown_ui()) {  // the unit as the map draws it, at the interface's pixel size
+            const int32_t s = MapTopdown_ui_size();
+            MapTopdown_draw_unit(c, fake, cx - s / 2, cy - s / 2, s);
+        } else if (veh_draw(c, fake, cx - wide / 2, cy - hh / 2, 1, 0xCC, 0)) {
             // The 3D model (BaseWin + 0x1D170, its camera of BaseWin_init: angles (0, 0, 0.785),
             // light and shadow straight down): vehdraw_construct_vehicle, the scale wide * 0.0007,
             // turned (BaseWin + 0x1E670) + 30 degrees, rendered at the pane's centre.
@@ -1221,9 +1255,12 @@ void THISCALL BaseWin_draw_queue(uint8_t* self, int32_t flag) {
     t.right -= 5;
     t.left += 5;
     int32_t y = t.top + pad;
+    // The rows' pitch: the font's line height, less when the 8 rows would overflow the box (a mod's
+    // font may be taller than the game's Arial).
+    const int32_t pitch = std::max(1, std::min(line_h(&f1), (t.bottom - t.top - pad - 6) / 8));
     for (int32_t slot = 1; slot < 9; slot++) {
         Buffer_set_font(c, &f1, nullptr, nullptr, nullptr);
-        int32_t lh = line_h(&f1);
+        int32_t lh = pitch;
         UiRect row{t.left, y, t.right, y + lh};
         spot_add(&g_bw.spots_iface, slot + 2, 8, row.left, row.top, row.right - row.left, row.bottom - row.top);
         if (base_win().queue_sel == slot)
@@ -1270,7 +1307,7 @@ void THISCALL BaseWin_draw_queue(uint8_t* self, int32_t flag) {
             UiRect all{0, 0, c->width, c->height};
             Buffer_set_clip(c, &all);
         }
-        y += line_h(&f1);
+        y += pitch;
     }
     Buffer_set_clip(c, &old);
     ui_invalidate();
@@ -1962,7 +1999,8 @@ void THISCALL BaseWin_draw_supported(uint8_t* self, int32_t flag) {
         k++;
         if (base_win().sup_bar && !(base_win().sup_scroll * cols <= k && k < (base_win().sup_scroll + rows) * cols))
             continue;
-        veh_draw(c, i, x, y, -6, 0x48, 0);
+        if (MapTopdown_ui()) MapTopdown_draw_unit(c, i, x + (cw - MapTopdown_ui_size()) / 2, y, MapTopdown_ui_size());
+        else veh_draw(c, i, x, y, -6, 0x48, 0);
         if (ZoomNum < 1) {
             BlitDestScale = 10;
             BlitSourceScale = 0x10;
@@ -2029,8 +2067,12 @@ void THISCALL BaseWin_draw_garrison(uint8_t* self, int32_t flag) {
         for (int32_t n = 0; v >= 0 && n < per; n++) {
             UiRect cl{x, y, x + cw, y + h};
             Buffer_set_clip(c, &cl);
-            veh_draw(c, v, x, y, -7, 0x48, 0);
-            veh_draw(c, v, x, y, 0, 0x1800, 0);
+            if (MapTopdown_ui()) {
+                MapTopdown_draw_unit(c, v, x + (cw - MapTopdown_ui_size()) / 2, y, MapTopdown_ui_size());
+            } else {
+                veh_draw(c, v, x, y, -7, 0x48, 0);
+                veh_draw(c, v, x, y, 0, 0x1800, 0);
+            }
             StrBuffer[0] = 0;
             say_stats_short(StrBuffer, Vehs[v].unit_id);
             if ((GameState & STATE_SCENARIO_EDITOR) && (GameState & STATE_DEBUG_MODE)) {

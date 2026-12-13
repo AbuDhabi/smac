@@ -88,6 +88,15 @@ bool parse_manifest(const std::string& path, Mod* out, std::string* error, std::
     palette = lower(buf);
     out->art_sheet_palette = palette == "sheet";
     if (palette != "sheet" && palette != "game") note(warning, "unknown [art] palette '" + palette + "', using game");
+    win32::GetPrivateProfileStringA("art", "pixelate", "", buf, sizeof(buf), path.c_str());
+    for (std::string list = buf; !list.empty();) {
+        size_t comma = list.find(',');
+        std::string item = list.substr(0, comma);
+        list = comma == std::string::npos ? "" : list.substr(comma + 1);
+        while (!item.empty() && item.front() == ' ') item.erase(0, 1);
+        while (!item.empty() && item.back() == ' ') item.pop_back();
+        if (!item.empty()) out->art_pixelate.push_back(lower(item));
+    }
     out->font_scale = ini_int(path, "font", "scale", 1, 1, 8);
     win32::GetPrivateProfileStringA("font", "faces", "", buf, sizeof(buf), path.c_str());
     for (std::string list = buf; !list.empty();) {

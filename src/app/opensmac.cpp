@@ -900,6 +900,9 @@ int main(int argc, char** argv) {
             for (const mods::Mod& m : loaded.mods)
                 if (m.art_sheet_palette) own.push_back(m.dir);
             platform::set_mod_sheet_palette_roots(own);
+            std::vector<std::string> pixelate;
+            for (const mods::Mod& m : loaded.mods) pixelate.insert(pixelate.end(), m.art_pixelate.begin(), m.art_pixelate.end());
+            platform::set_mod_pixelate(pixelate);
             std::fprintf(stderr, "mods: %zu active, highest priority %s\n", roots.size(), roots.front().c_str());
         }
         if (loaded.style == mods::Style::kTopdown && loaded.tiles_mod >= 0) {

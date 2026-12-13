@@ -37,6 +37,7 @@ C = {
     'gry_d': (54, 58, 58), 'gry': (150, 156, 152), 'gry_l': (216, 222, 214),
     'black': (0, 0, 0),
     # mouse cursors
+    'skn': (220, 160, 120), 'skn_d': (160, 100, 70), 'olv': (196, 190, 90),
     'yel': (248, 220, 56), 'yel_d': (204, 140, 24), 'brn': (92, 56, 24), 'wht': (240, 240, 232),
 }
 
@@ -367,6 +368,77 @@ BARS = [('red_d', 'red', 'n0'), ('red', 'red_l', 'red_d'), ('red_l', 'org_l', 'r
         ('p2', 'p3', 'p1'), ('pm', 'b3', 'p2'), ('p3', 'b3', 'p2')]
 
 
+def icons(a):
+    """The base window's small buttons and bar textures (basewin.cpp's extracts), as 2x2 art."""
+
+    def blk(x0, y0, w, h, fn):
+        # fn(u, v) -> colour or None for each art pixel of a w x h (screen pixels) element; an odd
+        # last column or row repeats the one before it.
+        for y in range(h):
+            for x in range(w):
+                c = fn(min(x // 2, (w - 1) // 2 - (1 if w % 2 and x == w - 1 else 0)) if False else x // 2,
+                       y // 2)
+                if c:
+                    a.set(x0 + x, y0 + y, c)
+
+    for i, (face, tri) in enumerate((('red_d', 'n0'), ('red', 'red_d'), ('red_l', 'red_d'))):
+        # production drop-down: a down-pointing triangle
+        def dd(u, v, face=face, tri=tri):
+            if u in (0, 9) or v in (0, 9):
+                return 'n0'
+            if 3 <= v <= 6 and abs(u - 4.5) <= 6.5 - v - 0.5:
+                return tri
+            return face
+        blk(0xF7, 1 + 0x15 * i, 20, 20, dd)
+    for i, face in enumerate(('p1', 'p2', 'p3')):
+        # the psych / support bar-chart button
+        def chart(u, v, face=face):
+            if u in (0, 10) or v in (0, 9):
+                return 'n0'
+            for bu, top in ((3, 5), (5, 2), (7, 4)):
+                if u == bu and top <= v <= 7:
+                    return 'n1'
+            return face
+        blk(0x10C, 1 + 0x15 * i, 21, 20, chart)
+    for i, face in enumerate(('p1', 'p2', 'p3')):
+        for x0, left in ((0x122, True), (0x137, False)):
+            for y0, h in ((1 + 0x15 * i, 20), (0x40 + 0x24 * i, 35)):
+                rows = h // 2 + (h % 2)
+                mid = (rows - 1) / 2
+
+                def arrow(u, v, face=face, left=left, mid=mid):
+                    span = (mid - abs(v - mid)) * 9 / max(1, mid)
+                    d = (9 - u) if left else u
+                    if d <= span - 0.5:
+                        return face if d < span - 1.5 else 'b3'
+                    return 'n0'
+                blk(x0, y0, 20, h, arrow)
+    for i, (back, band) in enumerate((('red_d', 'wht'), ('red', 'wht'), ('org', 'yel'))):
+        # nerve staple: a drone's helmeted head, blindfolded
+        def staple(u, v, back=back, band=band):
+            if u in (0, 23) or v in (0, 23):
+                return 'n0'
+            dx, dy = (u - 11.5) / 7, (v - 13) / 9
+            if dx * dx + dy * dy <= 1:
+                if v < 11:
+                    if abs(u - 11.5) < 1 and 5 <= v <= 8 or abs(abs(u - 11.5) - (v - 5)) < 0.6 and 5 <= v <= 8:
+                        return 'n0'
+                    return 'red_l' if u < 10 else 'red'
+                if v in (11, 12):
+                    return band
+                if v == 18 and 9 <= u <= 14:
+                    return 'skn_d'  # the mouth
+                return 'skn_d' if dx > 0.6 else 'skn'
+            if dx * dx + dy * dy <= 1.3:
+                return 'n0'
+            return back
+        blk(0x14C, 1 + 0x31 * i, 48, 48, staple)
+    for x0, y0, c in ((0x18D, 1, 'org'), (0x1A2, 1, 'org_l'), (0x18D, 0x16, 'grn'), (0x1A2, 0x16, 'olv'),
+                      (0x18D, 0x2B, 'p2'), (0x1A2, 0x2B, 'b3'), (0x18D, 0x40, 'gry_d'), (0x1A2, 0x40, 'red'),
+                      (0x1B7, 0x40, 'n0')):
+        a.rect(x0, y0, x0 + 20, y0 + 20, c)  # bar textures: solid colours
+
+
 def interface():
     a = Art(750, 900, KEEP)
     for r, row in enumerate(BOX_ROWS):
@@ -384,6 +456,7 @@ def interface():
         a.rect(0x41, y + 1, 0x43, y + 0x13, light)
         a.rect(0x8A, y, 0x8B, y + 0x14, 'n0')
         a.rect(0x88, y + 1, 0x8A, y + 0x13, dark)
+    icons(a)
     return a
 
 

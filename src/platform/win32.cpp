@@ -189,6 +189,25 @@ bool mod_art_sheet_palette(const char* host_path) {
     return false;
 }
 
+namespace {
+std::vector<std::string> g_pixelate;
+bool glob(const char* p, const char* s) {
+    if (*p == '*') return glob(p + 1, s) || (*s && glob(p, s + 1));
+    return *p ? *s && *p == *s && glob(p + 1, s + 1) : !*s;
+}
+}  // namespace
+
+void set_mod_pixelate(const std::vector<std::string>& patterns) { g_pixelate = patterns; }
+
+bool mod_pixelate(const char* name) {
+    if (g_pixelate.empty() || !name) return false;
+    std::string n(name);
+    for (char& c : n) c = c == '\\' ? '/' : (char)std::tolower((unsigned char)c);
+    for (const std::string& p : g_pixelate)
+        if (glob(p.c_str(), n.c_str())) return true;
+    return false;
+}
+
 const char* resolve_path_unmodded(const char* path, char* out, uint32_t out_size) {
     g_skip_mods = true;
     resolve_path(path, out, out_size);

@@ -26,6 +26,8 @@ struct Mod {
     // [art] palette=sheet: the mod's replacement PCX files bring their own palettes (matched to the
     // game palette on load) and may keep pixels of the file they replace (default palette=game).
     bool art_sheet_palette = false;
+    // [art] pixelate: game art files (names, '*' wildcards, any case) drawn as 2 x 2 pixel blocks.
+    std::vector<std::string> art_pixelate;
     // [font] faces=FILE:ASCENT,...: bitmap font sheets (16 x 16 cells of the 256 cp1252
     // characters) that replace the game's fonts, with the rows above each one's baseline.
     struct FontFace {
