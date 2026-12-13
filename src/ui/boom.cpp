@@ -15,9 +15,12 @@
 // quick battles). The sounds: a missile's launch (0x52), the explosion (0x3D big, 0x3E, 0x5A a
 // spore launcher's), the weapon of the second unit (energy 1, 4, 0x49..0x59 by weapon; psi 0).
 // Approximated: the buster's frames use the sprite blitter's scaling.
+// On a top-down map the shots and explosions are sized to its tiles and every frame is snapped to
+// its art pixels (docs/MODDING.md, section 5).
 // Unattended runs (--hidden with scripted keys) skip the frames (their sounds and the game-state
 // calls stay); OPENSMAC_ANIM=1 draws them without waiting (OPENSMAC_ANIM_SHOT=FILE: the screen after
 // the middle frame, a test aid).
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <vector>
@@ -33,6 +36,7 @@
 #include "platform/ui_platform.h"
 #include "ui/flic.h"
 #include "ui/gfx.h"
+#include "ui/maptopdown.h"
 #include "ui/mapwin.h"
 #include "ui/sound.h"
 #include "ui/sprites.h"
@@ -80,6 +84,26 @@ int32_t zoom_scale(uint8_t* win, int32_t v) {
     return ZoomNum < 1 ? ((map_win(win).zoom + 0x10) * v) / 16 : (v * ZoomNum) / ZoomDenom;
 }
 
+// The scale of the shots (shot) and explosions (num / den): the window's zoom, or on a top-down
+// map a shot a tile wide and an explosion one and a half, whatever the zoom.
+void fx_scale(uint8_t* win, bool shot, int32_t* num, int32_t* den) {
+    if (MapTopdown_active(win)) {
+        *num = map_win(win).tile_w * (shot ? 2 : 3);
+        *den = std::max(1, (int32_t)(shot ? shot_sprite(0, 0) : boom_sprite(0, 0))->full_width * 2);
+    } else if (ZoomNum < 1) {
+        *num = map_win(win).zoom + 0x10;
+        *den = 0x10;
+    } else {
+        *num = ZoomNum;
+        *den = ZoomDenom;
+    }
+}
+int32_t fx_size(uint8_t* win, bool shot, int32_t v) {
+    int32_t num, den;
+    fx_scale(win, shot, &num, &den);
+    return v * num / den;
+}
+
 void save_rect(Buffer* to, Buffer* from, int32_t x, int32_t y, int32_t w, int32_t h) {
     if (!to->data || to->width != w || to->height != h) {
         Buffer_ctor(to);
@@ -91,6 +115,43 @@ void save_rect(Buffer* to, Buffer* from, int32_t x, int32_t y, int32_t w, int32_
 }
 
 bool animate() { return !g_ui_unattended || std::getenv("OPENSMAC_ANIM"); }
+
+// The top-down style's map is drawn in art pixels of k x k screen pixels, k the tile size over the
+// tilesheet's cell; the game's effects are fine-grained and blended. A frame drawn over `bg` at
+// (left, top) is snapped to that grid (origin gx, gy): a block more than half changed takes the
+// most common of its changed colours, any other block goes back to the background.
+void snap_to_art_pixels(Buffer* canvas, const Buffer* bg, int32_t left, int32_t top, int32_t k, int32_t gx,
+                        int32_t gy) {
+    if (k < 2 || !bg->data) return;
+    const int32_t x0 = left + ((gx - left) % k + k) % k - k, y0 = top + ((gy - top) % k + k) % k - k;
+    for (int32_t by = y0; by < top + bg->height; by += k) {
+        for (int32_t bx = x0; bx < left + bg->width; bx += k) {
+            int32_t count[256] = {}, changed = 0, cells = 0;
+            for (int32_t y = std::max(by, top); y < std::min(by + k, top + bg->height); y++) {
+                if (y < 0 || y >= canvas->height) continue;
+                for (int32_t x = std::max(bx, left); x < std::min(bx + k, left + bg->width); x++) {
+                    if (x < 0 || x >= canvas->width) continue;
+                    const uint8_t c = canvas->data[(size_t)y * canvas->stride + x];
+                    cells++;
+                    if (c != bg->data[(size_t)(y - top) * bg->stride + (x - left)]) changed++, count[c]++;
+                }
+            }
+            if (!changed) continue;
+            int32_t best = 0;
+            for (int32_t c = 1; c < 256; c++)
+                if (count[c] > count[best]) best = c;
+            const bool fill = changed * 2 > cells;
+            for (int32_t y = std::max(by, top); y < std::min(by + k, top + bg->height); y++) {
+                if (y < 0 || y >= canvas->height) continue;
+                for (int32_t x = std::max(bx, left); x < std::min(bx + k, left + bg->width); x++) {
+                    if (x < 0 || x >= canvas->width) continue;
+                    canvas->data[(size_t)y * canvas->stride + x] =
+                        fill ? (uint8_t)best : bg->data[(size_t)(y - top) * bg->stride + (x - left)];
+                }
+            }
+        }
+    }
+}
 
 }  // namespace
 
@@ -167,9 +228,9 @@ int32_t GAMEAPI boom(int32_t x, int32_t y, int32_t flags) {
         if (!anim) {
             Sprite* ref = (flags & 1) ? shot_sprite(0, 0) : boom_sprite(0, 0);
             int32_t sw = ref->full_width, sh = ref->full_height;
-            px -= zoom_scale(win, sw / 2);
-            py -= zoom_scale(win, sh);
-            r = {px, py, px + zoom_scale(win, sw), py + zoom_scale(win, sh)};
+            px -= fx_size(win, flags & 1, sw / 2);
+            py -= fx_size(win, flags & 1, sh);
+            r = {px, py, px + fx_size(win, flags & 1, sw), py + fx_size(win, flags & 1, sh)};
             if (!(flags & 1)) {
                 if (!(flags & 0x100)) {
                     if (veh_unit(second) == 0xF) FX_play_loc(&Sounds, 0x5A, veh_pos(second, 0), veh_pos(second, 1));
@@ -237,13 +298,7 @@ int32_t GAMEAPI boom(int32_t x, int32_t y, int32_t flags) {
                 uint8_t* win = MapWins[i];
                 MapWinNative* nat = ui_mapwin_native(win);
                 if (!nat || !nat->canvas || !nat->canvas->data) continue;
-                if (ZoomNum < 1) {
-                    BlitDestScale = map_win(win).zoom + 0x10;
-                    BlitSourceScale = 0x10;
-                } else {
-                    BlitDestScale = ZoomNum;
-                    BlitSourceScale = ZoomDenom;
-                }
+                fx_scale(win, shot, &BlitDestScale, &BlitSourceScale);
                 if (!anim) {
                     Sprite* s;
                     int32_t table;
@@ -273,6 +328,15 @@ int32_t GAMEAPI boom(int32_t x, int32_t y, int32_t flags) {
                     Buffer_draw_multi_table_dest_2(&fb, nat->canvas, 0xFF, rect[i].left, rect[i].top,
                                                    (map_win(win).zoom + 0x10) * psi_or_num, row_or_den << 4,
                                                    xtable(kFactionTable[fac & 7]));
+                }
+                if (MapTopdown_active(win)) {
+                    // The frame on the map's art-pixel grid, over the background it is drawn on.
+                    WinSave& sv = g_save[i];
+                    const Buffer* under = (anim ? !shot : ((flags & 2) && f > 8)) ? &sv.bg2 : &sv.bg1;
+                    int32_t gx = 0, gy = 0;
+                    pfncTileToPoint(win, x, y, &gx, &gy);
+                    snap_to_art_pixels(nat->canvas, under, rect[i].left, rect[i].top,
+                                       map_win(win).tile_w / std::max(1, MapTopdown_ui_size() / 2), gx, gy);
                 }
                 ui_present();  // GraphicWin_update_2
                 if (shot_file && f == frames / 2 && i == 0) ui_screenshot(g_ui_outdir + "/" + shot_file);

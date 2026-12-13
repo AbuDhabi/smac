@@ -78,6 +78,11 @@ int32_t bitmap_font_offset_y(int32_t handle) {
     return f.offset_y >= 0 ? f.offset_y : g_off_y;
 }
 
+int32_t bitmap_font_ink_shift_x(int32_t handle) {
+    const Open* o = find(handle);
+    return o ? g_off_x - o->scale / 2 : 0;
+}
+
 bool bitmap_font_metrics(int32_t handle, FontMetrics* out) {
     const Open* o = find(handle);
     if (!o) return false;

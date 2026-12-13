@@ -728,7 +728,8 @@ int32_t THISCALL Buffer_write_cent_l_7(Buffer* self, const char* text, const UiR
     if (n < len) len = n;
     if (len < 0 || len == 0) return 0;
     int32_t w = Buffer_text_width_2(self, text, n);  // of the whole string, markup aware
-    int32_t x = ((rect->right - w) - rect->left) / 2 + rect->left;
+    int32_t x = ((rect->right - w) - rect->left) / 2 + rect->left -
+                platform::bitmap_font_ink_shift_x(font->handle);  // centred on the ink
     int32_t y = ((rect->bottom - font->ascent_above) - rect->top) / 2 + rect->top -
                 platform::bitmap_font_offset_y(font->handle);  // centred on the capitals' ink
     return Buffer_write_multi_font_raw_l(self, text, x, y, len);

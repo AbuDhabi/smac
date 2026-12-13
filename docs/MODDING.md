@@ -366,7 +366,16 @@ picture) the same way.
 With the top-down style the MENU and COMMLINK buttons are drawn 4 pixels taller than their
 14-pixel bar (its top and bottom halves, the face continued between), and the social engineering
 window writes effects as a sign and a number ("-2EFF +2SUP") rather than a repeated sign, with a
-taller faction power box: room for the pixel fonts' labels.
+taller faction power box: room for the pixel fonts' labels. The diplomacy window's leader box is
+wider, its portrait at the bottom, its reputation and mood lines broken after their labels. The
+info pane's faction dominance graph and score bars are drawn in 2 x 2 art pixels, the bars with
+frames an art pixel wide.
+
+Combat effects on a top-down map (`src/ui/boom.cpp`: shots, psi attacks, explosions, the planet
+buster) are sized to the tiles, a shot one tile wide and an explosion one and a half, and every
+frame is snapped to the map's art pixels (tile size over cell width, from the tile's corner): a
+block more than half covered by the frame takes the frame's most common colour there, any other
+block keeps the map under it.
 
 Integration points, all dispatching on `MapTopdown_active(win)`:
 

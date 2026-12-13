@@ -24,7 +24,9 @@
 // (the pane keeps its text; the timer does not run then).
 #include "ui/infowin.h"
 
+#include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <deque>
 #include <string>
@@ -50,6 +52,7 @@
 #include "ui/console.h"
 #include "ui/console_frame.h"
 #include "ui/font_text.h"
+#include "ui/maptopdown.h"
 #include "ui/help.h"
 #include "ui/popup.h"
 #include "ui/pulldown.h"
@@ -465,6 +468,8 @@ void THISCALL InfoWin_setup_text(uint8_t*) {
             cat(s, label_get(0x1B8));
         }
         set_line(pane, 0, s);
+        // (The top-down style's art pixels are counted from the pane's box, 3 pixels outside.)
+        if (MapTopdown_ui()) r.left += 1, r.bottom -= 1;
         int32_t h = (r.bottom - r.top) - lh - 4;
         rankings(0);
         int32_t top = 1;
@@ -472,8 +477,26 @@ void THISCALL InfoWin_setup_text(uint8_t*) {
         if (!bars) {
             // The power graph: each faction's score per turn (FactionTurnMight), a turn per pixel or
             // fewer, in its colour (the Spartans' frame colour).
+            // (The top-down style draws it in its art pixels, k x k screen pixels: k-pixel steps.)
+            const int32_t k = MapTopdown_ui() ? 2 : 1;
+            auto line = [&](int32_t x1, int32_t y1, int32_t x2, int32_t y2, int32_t col) {
+                if (k == 1) return Buffer_line_2(c, x1, y1, x2, y2, col);
+                // In art pixels from the graph's bottom-left corner, each drawn as a k x k block.
+                const int32_t ax1 = (x1 - r.left) / k, ay1 = (r.bottom - 1 - y1) / k;
+                const int32_t ax2 = (x2 - r.left) / k, ay2 = (r.bottom - 1 - y2) / k;
+                const int32_t n = std::max(std::abs(ax2 - ax1), std::abs(ay2 - ay1));
+                auto part = [&](int32_t d, int32_t i) {  // d * i / n, rounded half away from zero
+                    return d >= 0 ? (2 * d * i + n) / (2 * n) : -((-2 * d * i + n) / (2 * n));
+                };
+                for (int32_t i = 0; i <= n; i++) {
+                    const int32_t ax = n ? ax1 + part(ax2 - ax1, i) : ax1;
+                    const int32_t ay = n ? ay1 + part(ay2 - ay1, i) : ay1;
+                    UiRect px{r.left + ax * k, r.bottom - (ay + 1) * k, r.left + (ax + 1) * k, r.bottom - ay * k};
+                    Buffer_fill_3(c, &px, col);
+                }
+            };
             int32_t step = 1;
-            for (int32_t t = CurrentTurn; t > r.right - r.left; t = CurrentTurn / step) step++;
+            for (int32_t t = CurrentTurn; t > (r.right - r.left) / k; t = CurrentTurn / step) step++;
             int32_t scale = 1;
             for (int32_t v = h; v < top; v += h) scale++;
             int32_t x = r.left;
@@ -485,11 +508,11 @@ void THISCALL InfoWin_setup_text(uint8_t*) {
                     if (t > 1) {
                         int32_t col = crt_strcmp(MFactions[f].search_key, "SPARTANS") ? FactionColorFill[f]
                                                                                       : FactionColorFrame[f];
-                        Buffer_line_2(c, px, py, x, y, col);
+                        line(px, py, x, y, col);
                     }
                     px = x;
                     py = y;
-                    x++;
+                    x += k;
                 }
             }
             // The ranking names (right-aligned by draw_text), cut until they fit beside the graph.
@@ -506,26 +529,40 @@ void THISCALL InfoWin_setup_text(uint8_t*) {
             n = 8;
         } else {
             // The score bars of the seven factions, the faction's initial in each.
-            int32_t base = r.bottom - 2;
-            int32_t w = (r.right - r.left) / 7;
+            // (The top-down style draws them in its art pixels, k x k screen pixels: sizes and
+            // positions in whole art pixels, frames one art pixel wide, an art pixel below the title.)
+            const int32_t k = MapTopdown_ui() ? 2 : 1;
+            int32_t base = r.bottom - k * (3 - k);  // (2 pixels, an art pixel)
+            if (k > 1) h -= k;
+            int32_t w = (r.right - r.left) / 7 / k * k;
             UiRect b;
-            b.left = ((r.right - w * 7) - r.left) / 2 + r.left;
+            b.left = ((r.right - w * 7) - r.left) / 2 / k * k + r.left;
             b.right = b.left + w;
             for (int32_t i = 0; i < 7; i++) {
                 int32_t f = i + 1;
                 int32_t bh = FactionRankingsUnk[f] * h / top;
                 if (bh < 1) bh = 1;
+                // (At least as tall as the initial in it and its shadow, with a frame and a gap
+                // above and below.)
+                if (k > 1) {
+                    Font* fn = font();
+                    const int32_t least = (fn ? fn->ascent_above : 3 * k) + 5 * k;
+                    bh = std::max((least + k - 1) / k * k, (bh + k - 1) / k * k);
+                }
                 b.top = base - bh;
                 b.bottom = base;
-                Buffer_box_2(c, &b, FactionColorFrame[f], FactionColorFrame[f]);
-                UiRect in{b.left + 1, b.top + 1, b.right - 1, b.bottom - 1};
+                if (k > 1) Buffer_fill_3(c, &b, FactionColorFrame[f]);
+                else Buffer_box_2(c, &b, FactionColorFrame[f], FactionColorFrame[f]);
+                UiRect in{b.left + k, b.top + k, b.right - k, b.bottom - k};
                 Buffer_fill_3(c, &in, FactionColorFill[f]);
                 GenderDefault = MFactions[f].noun_gender;
                 PluralDefault = MFactions[f].is_noun_plural;
                 char ch[2] = {MFactions[f].noun_faction[0], 0};
                 Buffer_set_font(c, font(), nullptr, nullptr, nullptr);
                 Buffer_set_text_color(c, FactionColorText[f], FactionColorShadow[f], 1, 1);
-                Buffer_write_cent_l_7(c, ch, &b, (int32_t)crt_strlen(ch));
+                // (In art pixels the initial and its shadow, an art pixel right, are centred.)
+                UiRect at{b.left - k, b.top, b.right - k, b.bottom};
+                Buffer_write_cent_l_7(c, ch, k > 1 ? &at : &b, (int32_t)crt_strlen(ch));
                 b.left += w;
                 b.right += w;
             }

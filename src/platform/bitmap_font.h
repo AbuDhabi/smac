@@ -45,6 +45,9 @@ int32_t bitmap_font_scale(int32_t handle);
 // The screen pixels a handle's ink is drawn below the text position ([font] offset; 0 for others).
 // Text centred on its capitals' height subtracts it, so labels sit mid-button.
 int32_t bitmap_font_offset_y(int32_t handle);
+// How far right of a text's measured middle its ink's middle lies: the ink offset less half the
+// spacing column every measured width ends with (0 for other fonts).
+int32_t bitmap_font_ink_shift_x(int32_t handle);
 bool bitmap_font_metrics(int32_t handle, FontMetrics* out);
 int32_t bitmap_font_text_width(int32_t handle, const char* text, int32_t len);
 bool bitmap_font_render(int32_t handle, const char* text, int32_t len, std::vector<uint8_t>* mask, int32_t* w,
