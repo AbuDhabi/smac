@@ -267,7 +267,10 @@ void sw_run(ScreenWin* s) {
             lx = in.x - s->x;
             ly = in.y - s->y;
         }
-        if (parent < 0) continue;
+        if (parent < 0) {
+            if (in.type == UiInput::LUP && !s->pressed) s->on_outside_click(in.x, in.y);
+            continue;
+        }
         BaseButton* b = button_at(s, parent, lx, ly);
         if (right && b && !b->bubble.empty()) {
             // BaseButton_on_right_click -> BaseButton_timer_callback(0): its help bubble over it.
