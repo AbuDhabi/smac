@@ -31,8 +31,9 @@ borders and fog. Units are drawn by chassis, or by role for formers, colony pods
 and native life, with a faction flag, order letter and health bar. Bases show a pop count, and
 their size grows with population.
 
-Only the main map views are top-down. The world map, base window and status panes keep the
-isometric renderer.
+The main map views, the world map pane, the status panes and the base window's maps are top-down.
+Units in the base window and the change-production list use the map's sprites; facility pictures,
+citizen faces and the base window's icons are drawn in the same 2x pixels.
 
 ## Interface
 

@@ -93,6 +93,43 @@ void upper(char* s) {
     for (; *s; s++) *s = (char)std::toupper((uint8_t)*s);
 }
 
+// The colour of a bar texture (interface.pcx cell at ArtSprite(0x6A7628 + off)), read at its centre.
+int32_t texture_color(int32_t off) {
+    Sprite* s = ArtSprite(0x6A7628 + off);
+    if (!s || s->pixels.empty()) return 0;
+    return s->pixels[(size_t)(s->height / 2) * s->stride + s->width / 2];
+}
+
+// A palette colour scaled in brightness (percent).
+int32_t shade(int32_t color, int32_t pct) {
+    const uint8_t* p = GamePalette.rgb[color & 0xFF];
+    auto ch = [&](int i) { return std::min(255, p[i] * pct / 100); };
+    return Palette_get_nearest_palette_index(&GamePalette, ch(0), ch(1), ch(2), 1);
+}
+
+// One cell of the nutrient or production grid in the top-down UI's 2 x 2 pixel style: the rectangle
+// (right and bottom exclusive) snapped to even pixels, raised (light top-left, dark bottom-right
+// edges) when filled, sunk when empty, and an optional 2-pixel ring (-1: none).
+void pixel_cell(Buffer* c, const UiRect& cell, int32_t face, bool filled, int32_t ring) {
+    UiRect r{cell.left & ~1, cell.top & ~1, cell.right & ~1, cell.bottom & ~1};
+    if (r.right - r.left < 2 || r.bottom - r.top < 2) return;
+    Buffer_fill_3(c, &r, face);
+    if (r.right - r.left >= 6 && r.bottom - r.top >= 6) {
+        int32_t tl = shade(face, filled ? 130 : 70), br = shade(face, filled ? 70 : 115);
+        UiRect top{r.left, r.top, r.right, r.top + 2}, left{r.left, r.top, r.left + 2, r.bottom};
+        UiRect bottom{r.left + 2, r.bottom - 2, r.right, r.bottom}, right{r.right - 2, r.top + 2, r.right, r.bottom};
+        Buffer_fill_3(c, &top, tl);
+        Buffer_fill_3(c, &left, tl);
+        Buffer_fill_3(c, &bottom, br);
+        Buffer_fill_3(c, &right, br);
+    }
+    if (ring >= 0) {
+        UiRect a{r.left, r.top, r.right, r.top + 2}, b{r.left, r.bottom - 2, r.right, r.bottom};
+        UiRect l{r.left, r.top, r.left + 2, r.bottom}, rr{r.right - 2, r.top, r.right, r.bottom};
+        for (UiRect* e : {&a, &b, &l, &rr}) Buffer_fill_3(c, e, ring);
+    }
+}
+
 }  // namespace
 
 // find_font (0x5882F0): the config_popups font nearest to `size` pixels (Arial below 13 pixels,
@@ -272,8 +309,16 @@ void THISCALL BaseWin_draw_nutrients(uint8_t* self, int32_t flag) {
     if (nrows * per < need) nrows++;
     int32_t cw = w / per;
     int32_t ch = (box.bottom - box.top) / nrows;
+    if (MapTopdown_ui()) {
+        cw &= ~1;  // whole 2 x 2 pixels, see pixel_cell
+        ch &= ~1;
+    }
     int32_t y0 = ((box.bottom - box.top) - ch * nrows) / 2 + box.top;
     int32_t x0 = (w - cw * per) / 2 + box.left;
+    if (MapTopdown_ui()) {
+        x0 &= ~1;
+        y0 &= ~1;
+    }
     int32_t x1 = cw + x0, y1 = ch + y0;
     if (ch > 7) {
         x0++;
@@ -286,7 +331,14 @@ void THISCALL BaseWin_draw_nutrients(uint8_t* self, int32_t flag) {
         int32_t cx0 = x0, cx1 = x1;
         for (int32_t col = 0; col < per; col++) {
             UiRect cell{cx0, y0, cx1, y1};
-            if (n < have) {
+            if (MapTopdown_ui()) {
+                int32_t ring = -1;
+                if (surplus < 0 && surplus + have <= n && n < have) ring = 0x6C;
+                if (surplus > 0 && n + 1 <= surplus + have && have < n + 1) ring = 0x95;
+                if (cw < 4) cell.right++;  // no room for a 2-pixel gap: cells touch
+                if (ch < 4) cell.bottom++;
+                pixel_cell(c, cell, texture_color(n < have ? 0xBD4C : 0xBD20), n < have, ch < 4 ? -1 : ring);
+            } else if (n < have) {
                 if (ch < 8) Buffer_fill_3(c, &cell, 0x95);
                 else Buffer_tile_2(c, ArtSprite(0x6A7628 + 0xBD4C), cx0, y0, cx0, y0, cx1 - cx0, y1 - y0);
             } else if (ch > 7) {
@@ -294,7 +346,8 @@ void THISCALL BaseWin_draw_nutrients(uint8_t* self, int32_t flag) {
             } else {
                 Buffer_fill_3(c, &cell, 0x98);
             }
-            if (surplus < 0) {
+            if (MapTopdown_ui()) {
+            } else if (surplus < 0) {
                 if (surplus + have <= n && n < have) Buffer_box_2(c, &cell, 0x6C, 0x6C);
             } else if (surplus > 0 && n + 1 <= surplus + have && have < n + 1) {
                 Buffer_box_2(c, &cell, 0x95, 0x95);
@@ -954,26 +1007,44 @@ void basewin_draw_facility(Buffer* c, int32_t fac, int32_t x, int32_t y, int32_t
         BlitSourceScale = src;
         Sprite_draw_mono_2(sp, c, sp->key & 0xFF, x, y, color);
     } else {
-        static Buffer half;
-        const int32_t hs = std::max(1, size / 2);
-        if (half.width != hs || half.height != hs) {
-            Buffer_ctor(&half);
-            Buffer_init(&half, hs, hs, 8, 0);
+        // Drawn at half size in 2 x 2 blocks. Each block is inked when at least kInk of the
+        // kSub x kSub pixels of a supersampled copy are, so thin lines (the pictures' diagonals)
+        // survive without the shapes filling in.
+        static const int32_t kSub = 4, kInk = 5;
+        static Buffer full;
+        const int32_t hs = std::max(1, size / 2), fs = hs * kSub;
+        if (full.width != fs || full.height != fs) {
+            Buffer_ctor(&full);
+            Buffer_init(&full, fs, fs, 8, 0);
         }
-        Buffer_fill_2(&half, 0);
-        UiRect all{0, 0, hs, hs};
-        Buffer_set_clip(&half, &all);
-        BlitDestScale = hs;
+        Buffer_fill_2(&full, 0);
+        UiRect all{0, 0, fs, fs};
+        Buffer_set_clip(&full, &all);
+        BlitDestScale = fs;
         BlitSourceScale = src;
-        Sprite_draw_mono_2(sp, &half, sp->key & 0xFF, 0, 0, color == 0 ? 1 : color);
-        for (int32_t yy = 0; yy < hs * 2; yy++) {
-            const int32_t ty = y + yy;
-            if (ty < c->clip.top || ty >= c->clip.bottom) continue;
-            const uint8_t* s = half.data + (size_t)(yy / 2) * half.stride;
-            uint8_t* d = c->data + (size_t)ty * c->stride;
-            for (int32_t xx = 0; xx < hs * 2; xx++) {
-                const int32_t tx = x + xx;
-                if (s[xx / 2] && tx >= c->clip.left && tx < c->clip.right) d[tx] = s[xx / 2];
+        Sprite_draw_mono_2(sp, &full, sp->key & 0xFF, 0, 0, color == 0 ? 1 : color);
+        for (int32_t by = 0; by < hs; by++) {
+            for (int32_t bx = 0; bx < hs; bx++) {
+                uint8_t ink = 0;
+                int32_t n = 0;
+                for (int32_t sy = 0; sy < kSub; sy++) {
+                    const uint8_t* s = full.data + (size_t)(by * kSub + sy) * full.stride + bx * kSub;
+                    for (int32_t sx = 0; sx < kSub; sx++)
+                        if (s[sx]) {
+                            ink = s[sx];
+                            n++;
+                        }
+                }
+                if (n < kInk) continue;
+                for (int32_t yy = 0; yy < 2; yy++) {
+                    const int32_t ty = y + by * 2 + yy;
+                    if (ty < c->clip.top || ty >= c->clip.bottom) continue;
+                    uint8_t* d = c->data + (size_t)ty * c->stride;
+                    for (int32_t xx = 0; xx < 2; xx++) {
+                        const int32_t tx = x + bx * 2 + xx;
+                        if (tx >= c->clip.left && tx < c->clip.right) d[tx] = ink;
+                    }
+                }
             }
         }
     }
@@ -1068,7 +1139,7 @@ void THISCALL BaseWin_draw_production(uint8_t* self, int32_t flag) {
         ZoomNum = wide;
         if (MapTopdown_ui()) {  // the unit as the map draws it, at the interface's pixel size
             const int32_t s = MapTopdown_ui_size();
-            MapTopdown_draw_unit(c, fake, cx - s / 2, cy - s / 2, s);
+            MapTopdown_draw_unit(c, fake, cx - s / 2, cy - s / 2, s, false);
         } else if (veh_draw(c, fake, cx - wide / 2, cy - hh / 2, 1, 0xCC, 0)) {
             // The 3D model (BaseWin + 0x1D170, its camera of BaseWin_init: angles (0, 0, 0.785),
             // light and shadow straight down): vehdraw_construct_vehicle, the scale wide * 0.0007,
@@ -1144,8 +1215,16 @@ void THISCALL BaseWin_draw_production(uint8_t* self, int32_t flag) {
         if (rows * per < mx) rows++;
         int32_t cw = w / per;
         int32_t ch = (r.bottom - r.top) / rows;
+        if (MapTopdown_ui()) {
+            cw &= ~1;  // whole 2 x 2 pixels, see pixel_cell
+            ch &= ~1;
+        }
         int32_t y0 = ((r.bottom - ch * rows) - r.top) / 2 + r.top;
         int32_t x0 = ((r.right - cw * per) - r.left) / 2 + r.left;
+        if (MapTopdown_ui()) {
+            x0 &= ~1;
+            y0 &= ~1;
+        }
         int32_t x1 = x0 + cw - 1, y1 = y0 + ch - 1;
         if (ch >= 8) {
             x0++;
@@ -1156,7 +1235,15 @@ void THISCALL BaseWin_draw_production(uint8_t* self, int32_t flag) {
             int32_t cx0 = x0, cx1 = x1;
             for (int32_t col = 0; col < per; col++) {
                 UiRect cell{cx0, y0, cx1, y1};
-                if (n < mn) {
+                if (MapTopdown_ui()) {
+                    int32_t ring = -1;
+                    if (minerals < total && s < 0 && mn + s <= n && n < mn) ring = 0x6C;
+                    if (minerals < total && s > 0 && n + 1 <= mn + s && mn < n + 1) ring = texture_color(0xBCF4);
+                    int32_t face = texture_color(n < mn ? 0xBCF4 : minerals < total ? 0xBCC8 : 0xBDA4);
+                    if (cw < 4) cell.right++;  // no room for a 2-pixel gap: cells touch
+                    if (ch < 4) cell.bottom++;
+                    pixel_cell(c, cell, face, n < mn, ch < 4 ? -1 : ring);
+                } else if (n < mn) {
                     if (ch < 8) Buffer_fill_3(c, &cell, 0x42);
                     else Buffer_tile_2(c, ArtSprite(0x6A7628 + 0xBCF4), cx0, y0, cx0, y0, cx1 - cx0, y1 - y0);
                 } else if (ch < 8) {
@@ -1165,7 +1252,7 @@ void THISCALL BaseWin_draw_production(uint8_t* self, int32_t flag) {
                     Sprite* t = ArtSprite(0x6A7628 + (minerals < total ? 0xBCC8 : 0xBDA4));
                     Buffer_tile_2(c, t, cx0, y0, cx0, y0, cx1 - cx0, y1 - y0);
                 }
-                if (minerals < total) {
+                if (minerals < total && !MapTopdown_ui()) {
                     if (s < 0) {
                         if (mn + s <= n && n < mn) Buffer_box_2(c, &cell, 0x6C, 0x6C);
                     } else if (s > 0 && n + 1 <= mn + s && mn < n + 1) {
@@ -1882,6 +1969,46 @@ void THISCALL BaseWin_draw_pop(uint8_t* self, int32_t flag) {
 namespace {
 // The support cost icons of a unit (BaseWin_draw_supported); `step` keeps its value from one unit
 // to the next, as the original's stack slot does.
+// A small sprite in the top-down UI's 2 x 2 pixel style: drawn art_w art pixels (2 * art_w screen
+// pixels) wide from (x, y) snapped to even pixels. Each art pixel takes the most common colour of
+// a 4 x 4 supersampled copy, when at least half of it is inked.
+void pixel_sprite(Buffer* c, Sprite* sp, int32_t x, int32_t y, int32_t art_w) {
+    const int32_t sub = 4, fs = art_w * sub;
+    const int32_t fh = std::max(1, sp->full_height * fs / std::max(1, sp->full_width));
+    static Buffer tmp;
+    if (tmp.width != fs || tmp.height != fh) {
+        Buffer_ctor(&tmp);
+        Buffer_init(&tmp, fs, fh, 8, 0);
+    }
+    Buffer_fill_2(&tmp, 0);
+    UiRect all{0, 0, fs, fh};
+    Buffer_set_clip(&tmp, &all);
+    const int32_t od = BlitDestScale, os = BlitSourceScale;
+    BlitDestScale = fs;
+    BlitSourceScale = sp->full_width;
+    pfncSpriteStretchCopyToCanvas(sp, &tmp, sp->key & 0xFF, 0, 0);
+    BlitDestScale = od;
+    BlitSourceScale = os;
+    x &= ~1;
+    y &= ~1;
+    for (int32_t by = 0; by * sub < fh; by++)
+        for (int32_t bx = 0; bx < art_w; bx++) {
+            int32_t count[256] = {}, n = 0, best = 0;
+            for (int32_t sy = by * sub; sy < std::min(fh, by * sub + sub); sy++)
+                for (int32_t sx = bx * sub; sx < bx * sub + sub; sx++) {
+                    const uint8_t p = tmp.data[(size_t)sy * tmp.stride + sx];
+                    if (!p) continue;
+                    n++;
+                    if (++count[p] > count[best]) best = p;
+                }
+            if (n * 2 < sub * sub) continue;
+            UiRect r{x + bx * 2, y + by * 2, x + bx * 2 + 2, y + by * 2 + 2};
+            if (r.left < c->clip.left || r.right > c->clip.right || r.top < c->clip.top || r.bottom > c->clip.bottom)
+                continue;
+            Buffer_fill_3(c, &r, best);
+        }
+}
+
 void support_icons(Buffer* c, int32_t veh, int32_t x, int32_t y, int32_t cw, int32_t* step) {
     const VEH& v = Vehs[veh];
     int32_t f = (uint8_t)cur_base().faction_id;
@@ -1908,7 +2035,9 @@ void support_icons(Buffer* c, int32_t veh, int32_t x, int32_t y, int32_t cw, int
     if (!n) return;
     auto put = [&](uint32_t addr) {
         Sprite* sp = ArtSprite(addr);
-        pfncSpriteStretchCopyToCanvas(sp, c, sp->key & 0xFF, x, y);
+        if (MapTopdown_ui())
+            pixel_sprite(c, sp, x, y - 4, sp->full_width / 2);  // the icon at its own resolution
+        else pfncSpriteStretchCopyToCanvas(sp, c, sp->key & 0xFF, x, y);
         x += *step;
     };
     if (v.state & 0x400000) put(0x75AF10);

@@ -53,7 +53,8 @@ bool MapTopdown_ui();
 int32_t MapTopdown_ui_size();
 // One tile, unit or base on a square of size s at (px, py), as faction f knows the map.
 void MapTopdown_draw_tile(Buffer* dest, int32_t f, int32_t x, int32_t y, int32_t px, int32_t py, int32_t s);
-void MapTopdown_draw_unit(Buffer* dest, int32_t veh_id, int32_t px, int32_t py, int32_t s);
+// flag = false leaves out the faction flag, order letter and health bar (a design, not a unit).
+void MapTopdown_draw_unit(Buffer* dest, int32_t veh_id, int32_t px, int32_t py, int32_t s, bool flag = true);
 void MapTopdown_draw_base_marker(Buffer* dest, int32_t base_id, int32_t px, int32_t py, int32_t s);
 // A worked tile's nutrients, minerals and energy along the bottom of its square.
 void MapTopdown_draw_yields(Buffer* dest, int32_t px, int32_t py, int32_t s, const int32_t yields[3]);

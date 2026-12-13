@@ -251,6 +251,19 @@ TEST_CASE("mods: [tiles] palette") {
     REQUIRE(mods::parse_manifest(path.u8string(), &m, &error, &warning));
     CHECK(m.art_sheet_palette);
     CHECK_FALSE(m.tile_sheet_palette);
+    // [art] pixelate: a trimmed, lower-cased list of file names.
+    write(path, "[mod]\nname=A\n[art]\npixelate= NEWICONS.PCX , facs/*.pcx\n");
+    REQUIRE(mods::parse_manifest(path.u8string(), &m, &error, &warning));
+    REQUIRE(m.art_pixelate.size() == 2);
+    CHECK(m.art_pixelate[0] == "newicons.pcx");
+    CHECK(m.art_pixelate[1] == "facs/*.pcx");
+    platform::set_mod_pixelate(m.art_pixelate);
+    CHECK(platform::mod_pixelate("NewIcons.pcx"));
+    CHECK(platform::mod_pixelate("facs\\Hab.PCX"));
+    CHECK_FALSE(platform::mod_pixelate("newicons.pcx.bak"));
+    CHECK_FALSE(platform::mod_pixelate("projs/hab.pcx"));
+    platform::set_mod_pixelate({});
+    CHECK_FALSE(platform::mod_pixelate("newicons.pcx"));
 }
 
 TEST_CASE("mods: art paths are overridden by priority, other paths are not") {

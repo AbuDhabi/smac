@@ -538,7 +538,7 @@ int32_t draw_tile(Buffer* dest, uint8_t* win, int32_t f, int32_t zoom, int32_t s
     return 1;
 }
 
-void draw_unit(Buffer* dest, int32_t v, int32_t px, int32_t py, int32_t s) {
+void draw_unit(Buffer* dest, int32_t v, int32_t px, int32_t py, int32_t s, bool flag = true) {
     if (!g_ready || v < 0) return;
     match_palette();
     const VEH& veh = Vehs[v];
@@ -574,12 +574,14 @@ void draw_unit(Buffer* dest, int32_t v, int32_t px, int32_t py, int32_t s) {
     }
     const int32_t f = veh.faction_id & 7;
     blit(dest, cell, px, py, s, f);
+    if (!flag) return;
 
     // The flag: faction colours, the order letter, a second flag edge for a stack and the health bar.
     const bool stack = veh.next_veh_id_stack >= 0 || veh.prev_veh_id_stack >= 0;
-    if (stack) art_rect(dest, px, py, s, 1, 1, 6, 8, FactionColorShadow[f]);
-    art_rect(dest, px, py, s, 0, 0, 6, 8, FactionColorFrame[f]);
-    art_rect(dest, px, py, s, 1, 1, 4, 6, FactionColorFill[f]);
+    if (stack) art_rect(dest, px, py, s, 1, 1, 7, 9, FactionColorShadow[f]);
+    // 7 x 9: the 3 x 5 letter sits centred, a pixel clear of the frame on every side.
+    art_rect(dest, px, py, s, 0, 0, 7, 9, FactionColorFrame[f]);
+    art_rect(dest, px, py, s, 1, 1, 5, 7, FactionColorFill[f]);
     char letter[2] = {0, 0};
     if (f == CurrentPlayerFaction || (GameState & STATE_OMNISCIENT_VIEW)) {
         int32_t order = std::max(0, std::min<int32_t>(0x1D, (int8_t)veh.order));
@@ -588,13 +590,15 @@ void draw_unit(Buffer* dest, int32_t v, int32_t px, int32_t py, int32_t s) {
         if (veh.state & 0x4000) letter[0] = '/';
         if (veh.state & 0x200) letter[0] = veh.order_auto_type == 0xB ? '*' : 'A';
     }
-    if (letter[0] && letter[0] != ' ' && s >= 24) glyphs(dest, letter, px, py, s, 1, 1);
+    if (letter[0] && letter[0] != ' ' && s >= 24) glyphs(dest, letter, px, py, s, 2, 2);
     int32_t max_hp = u.plan == PLAN_ARTIFACT ? 1 : std::max(1, std::min<int32_t>(100, u.reactor_id)) * 10;
     int32_t hp = std::max(0, max_hp - (int32_t)veh.damage_taken);
     if (hp < max_hp) {
         int32_t color = hp * 3 < max_hp ? 0xF9 : hp * 3 < max_hp * 2 ? 0xFB : 0xFA;
-        art_rect(dest, px, py, s, 0, 9, 6, 1, 0);
-        art_rect(dest, px, py, s, 0, 9, std::max(1, hp * 6 / max_hp), 1, color);
+        // A vertical bar right of the flag (past the stack edge), filled from the bottom.
+        const int32_t bx = stack ? 8 : 7, fill = std::max(1, hp * 9 / max_hp);
+        art_rect(dest, px, py, s, bx, 0, 1, 9, 0);
+        art_rect(dest, px, py, s, bx, 9 - fill, 1, fill, color);
     }
 }
 
@@ -702,8 +706,8 @@ void MapTopdown_draw_tile(Buffer* dest, int32_t f, int32_t x, int32_t y, int32_t
     draw_tile(dest, nullptr, f, 0, s, x, y, px, py);
 }
 
-void MapTopdown_draw_unit(Buffer* dest, int32_t veh_id, int32_t px, int32_t py, int32_t s) {
-    draw_unit(dest, veh_id, px, py, s);
+void MapTopdown_draw_unit(Buffer* dest, int32_t veh_id, int32_t px, int32_t py, int32_t s, bool flag) {
+    draw_unit(dest, veh_id, px, py, s, flag);
 }
 
 void MapTopdown_draw_base_marker(Buffer* dest, int32_t base_id, int32_t px, int32_t py, int32_t s) {

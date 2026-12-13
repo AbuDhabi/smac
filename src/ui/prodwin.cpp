@@ -275,7 +275,7 @@ void draw_cell(ProdWin* w, int32_t i) {
         if (MapTopdown_ui()) {  // the unit as the map draws it
             const int32_t us = MapTopdown_ui_size();
             MapTopdown_draw_unit(c, fake, (r.right - r.left) / 2 - us / 2 + r.left, (r.bottom - r.top) / 2 - us / 2 + r.top,
-                                 us);
+                                 us, false);
         } else if (veh_draw(c, fake, (r.right - r.left) / 2 - s / 2 + r.left, (r.bottom - r.top) / 2 - hh / 2 + r.top, 1,
                             0xCC, 0)) {
             if (!w->scene_ready) {

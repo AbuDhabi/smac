@@ -64,6 +64,7 @@ palette=game               ; game (default) or sheet, see 5.1
 
 [art]
 palette=game               ; game (default) or sheet: replacement art brings its own palette, see 4.4
+pixelate=newicons.pcx      ; optional game art files drawn as 2x2 pixel blocks, see 4.4
 
 [font]
 faces=font.pcx:8, small.pcx:6  ; optional bitmap fonts replacing the game's fonts, see 4.5
@@ -188,6 +189,12 @@ By default a replacement PCX must use the game's raw art indices, as in 4.2. Wit
 This applies only to game files the mod replaces, requested by their relative names. The mod's own
 files, such as its top-down tilesheet, are loaded as they are. `PALETTE.PCX` itself is never
 matched.
+
+`[art] pixelate=` lists game art files (comma-separated; `*` matches any run of characters, case
+and slash direction are ignored) that are drawn at half resolution when loaded: each 2×2 block
+becomes its most common colour. Use it for pictures a mod does not redraw but wants to match a
+2× pixel style, such as the citizen faces in `newicons.pcx`. Lists from all active mods are
+combined.
 
 ### 4.5 Bitmap fonts
 
@@ -315,7 +322,10 @@ interface's pixel size (the art at 2x, `MapTopdown_ui_size()`):
   and the stack row) as the map draws them, flag included;
 - the base window's resource map: the base's 21 tiles as a 5 x 5 block without its corners, worked
   tiles with their nutrients / minerals / energy as coloured digits; clicks pick tiles by square;
-- the base window's support map: the world map's overview, centred on the base.
+- the base window's support map: the world map's overview, centred on the base;
+- units in the base window (production, supported units, garrison) and the change-production list
+  as the map's unit sprites; facility and project pictures there are drawn at half resolution and
+  doubled.
 
 The design workshop preview keeps the isometric renderer.
 
@@ -395,7 +405,8 @@ original and drawn by code; no game files are read. It ships:
   `[art] palette=sheet`: the main screen's frame (`console2_A.pcx`, `console_A.pcx`), the menu,
   commlink and menu-column buttons (`console_x2_a.pcx`, `console_x_a.pcx`, `menu.pcx`,
   `menu2.pcx`), the info pane's slid states (`iface_*`), and in `interface.pcx` the 51 box styles,
-  the large popup frame and the button bars. The rest of `interface.pcx` and `console_x*` is kept
+  the large popup frame, the button bars, and the base window's buttons and bar textures
+  (drop-downs, bar-chart button, arrows, nerve staple button, nutrient and resource cells). The rest of `interface.pcx` and `console_x*` is kept
   from the game with raw 254. Panes, popups, menus and the base window take the new boxes.
 - `font.py` (called by `generate.py`): `font_body.pcx` (6 x 6 cells, 3 x 5 capitals and lower
   case), which most text uses, and `font.pcx` (8 x 8 cells, 5 x 7 letters) for fonts of 16 pixels
@@ -403,6 +414,9 @@ original and drawn by code; no game files are read. It ships:
   default zoom.
 - `README.md`: a short description.
 
-The mod does not use `pixelate`: the art is already low-resolution and scales in whole steps with
-the zoom. `pixelate` stays available for mods that want the whole screen in large pixels.
+`[art] pixelate` turns the citizen faces, psych and support icons (`newicons.pcx`, `aliencit.pcx`)
+and the alien nerve staple button (`ter1wreck.pcx`) into 2×2 blocks.
+
+The mod does not use `[mod] pixelate`: the art is already low-resolution and scales in whole steps with
+the zoom. `[mod] pixelate` stays available for mods that want the whole screen in large pixels.
 `tests/unit/test_mods.cpp` checks that the manifest, sheet size and palette setting stay valid.
