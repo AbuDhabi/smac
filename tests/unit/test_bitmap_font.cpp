@@ -20,25 +20,25 @@ platform::BitmapFace bar_face(int32_t height, int32_t ascent) {
 }  // namespace
 
 TEST_CASE("bitmap fonts: face and scale for a size") {
-    platform::set_bitmap_faces({bar_face(10, 8), bar_face(7, 6)});
+    platform::set_bitmap_faces({bar_face(8, 7), bar_face(6, 5)}, 2);
     REQUIRE(platform::bitmap_fonts_active());
-    // Faces are sorted by height: 0 is the small face, 1 the regular one.
+    // Faces are sorted by height: 0 is the small face, 1 the regular one; both at the set 2x.
     auto pick = [](int32_t px) {
         platform::BitmapPick p = platform::bitmap_pick(px);
         return p.face * 100 + p.scale;
     };
-    CHECK(pick(4) == 1);     // nothing fits: the smallest face
-    CHECK(pick(8) == 1);     // small, 7 rows
-    CHECK(pick(16) == 101);  // regular at 1x; the small face is never scaled up
-    CHECK(pick(20) == 102);
-    CHECK(pick(31) == 103);
+    CHECK(pick(8) == 2);     // nothing fits: the smallest face
+    CHECK(pick(12) == 2);    // small, 6 rows at 2x
+    CHECK(pick(15) == 2);
+    CHECK(pick(16) == 102);  // regular, 8 rows at 2x
+    CHECK(pick(40) == 102);  // the scale never changes
     platform::set_bitmap_faces({});
     CHECK_FALSE(platform::bitmap_fonts_active());
 }
 
 TEST_CASE("bitmap fonts: metrics, widths and the rendered mask agree") {
-    platform::set_bitmap_faces({bar_face(10, 8)});
-    int32_t h = platform::bitmap_font_open(20, true, false);  // 2x; bold is not synthesised
+    platform::set_bitmap_faces({bar_face(10, 8)}, 2);
+    int32_t h = platform::bitmap_font_open(20, true, false);  // bold is not synthesised
     REQUIRE(h >= platform::kBitmapHandleBase);
     platform::FontMetrics m;
     REQUIRE(platform::bitmap_font_metrics(h, &m));

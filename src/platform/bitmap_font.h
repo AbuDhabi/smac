@@ -21,13 +21,14 @@ struct BitmapFace {
     int32_t space = 3;  // advance of a character without ink (space)
 };
 
-// Replaces the faces (none: the TrueType fonts are used again). Open handles stay valid.
-void set_bitmap_faces(std::vector<BitmapFace> faces);
+// Replaces the faces (none: the TrueType fonts are used again), drawn at `scale` screen pixels per
+// font pixel. Open handles keep the scale they were opened with.
+void set_bitmap_faces(std::vector<BitmapFace> faces, int32_t scale = 1);
 bool bitmap_fonts_active();
 
-// The face (index into the set faces) and scale a font of `pixels` em height is drawn with: the
-// largest cell height that is at most pixels, of the faces at their own size and of the largest
-// face at whole multiples (a smaller face is never scaled up); else the smallest face.
+// The face (index into the set faces, smallest first) and scale a font of `pixels` em height is
+// drawn with: the tallest face whose cell, at the set scale, is at most pixels; else the smallest.
+// Every text is drawn at the same scale, so its pixels match the rest of the art.
 struct BitmapPick {
     int32_t face = 0, scale = 1;
 };

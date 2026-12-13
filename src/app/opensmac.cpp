@@ -952,8 +952,9 @@ int main(int argc, char** argv) {
                 faces.push_back(std::move(face));
             }
             if (!faces.empty()) {
-                std::fprintf(stderr, "mods: %zu bitmap font face(s) from %s\n", faces.size(), m.dir.c_str());
-                platform::set_bitmap_faces(std::move(faces));
+                std::fprintf(stderr, "mods: %zu bitmap font face(s) at %dx from %s\n", faces.size(), m.font_scale,
+                             m.dir.c_str());
+                platform::set_bitmap_faces(std::move(faces), m.font_scale);
             }
         }
     }

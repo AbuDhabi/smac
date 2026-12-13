@@ -33,6 +33,7 @@ struct Mod {
         int32_t ascent = 0;
     };
     std::vector<FontFace> fonts;
+    int32_t font_scale = 1;  // [font] scale: screen pixels per font pixel (1..8)
 };
 
 struct Loaded {

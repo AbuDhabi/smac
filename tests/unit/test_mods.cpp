@@ -173,10 +173,11 @@ TEST_CASE("mods: shipped Classic Tiles mod") {
     CHECK(mod.tile_sheet_palette);
     CHECK(mod.art_sheet_palette);
     REQUIRE(mod.fonts.size() == 2);
-    CHECK(mod.fonts[0].file == "font.pcx");
-    CHECK(mod.fonts[0].ascent == 8);
-    CHECK(mod.fonts[1].file == "font_small.pcx");
-    CHECK(mod.fonts[1].ascent == 6);
+    CHECK(mod.fonts[0].file == "font_body.pcx");
+    CHECK(mod.fonts[0].ascent == 5);
+    CHECK(mod.fonts[1].file == "font.pcx");
+    CHECK(mod.fonts[1].ascent == 7);
+    CHECK(mod.font_scale == 2);
     CHECK(loaded.fonts_mod >= 0);
 
     fs::path dir = mod.dir;
@@ -194,7 +195,7 @@ TEST_CASE("mods: shipped Classic Tiles mod") {
                   Art{"console_x2_a.pcx", 800, 600}, Art{"console_x_a.pcx", 800, 600}, Art{"iface_up2_A.pcx", 535, 96},
                   Art{"iface_down2_A.pcx", 535, 96}, Art{"iface_up_A.pcx", 311, 96}, Art{"iface_down_A.pcx", 311, 96},
                   Art{"menu.pcx", 800, 259}, Art{"menu2.pcx", 800, 259},
-                  Art{"font.pcx", 128, 160}, Art{"font_small.pcx", 64, 112}}) {
+                  Art{"font.pcx", 128, 128}, Art{"font_body.pcx", 96, 96}}) {
         CAPTURE(a.file);
         std::ifstream in(dir / a.file, std::ios::binary);
         std::string b((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());

@@ -14,7 +14,7 @@ read or copied.
 - Interface art: `console2_A.pcx`, `console_A.pcx`, `console_x2_a.pcx`, `console_x_a.pcx`,
   `interface.pcx`, `iface_up*_A.pcx`, `iface_down*_A.pcx`, `menu.pcx`, `menu2.pcx`. They replace
   the game files of the same names and sizes.
-- `font.pcx`, `font_small.pcx`: pixel fonts that replace the game's fonts (drawn by `font.py`).
+- `font_body.pcx`, `font.pcx`: pixel fonts that replace the game's fonts (drawn by `font.py`).
 
 ## How the map looks
 
@@ -44,8 +44,9 @@ Screens with their own full-screen art (the main menu, reports, diplomacy) are n
 
 ## Font
 
-All text uses the mod's own pixel font: 5 x 7 capitals with lower case, and a 3 x 5 capitals-only
-face for the smallest text. Large text (titles) is the same font at 2x or 3x.
+The map (at its default zoom), the interface and the text share one pixel size: every art pixel is
+2 x 2 screen pixels. Most text uses a 3 x 5 face with lower case; larger fonts get a 5 x 7 face.
+The map zooms in whole multiples of its 16-pixel art from there.
 
 ## Palette
 

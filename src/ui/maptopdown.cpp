@@ -98,12 +98,14 @@ constexpr uint8_t kFill = 1, kFrame = 2, kShadow = 3;
 
 int32_t trunc_div4(int32_t v) { return (v + ((v >> 31) & 3)) >> 2; }
 
-// Tile size for a zoom. The map's zoom runs from -14 to 16 in steps of 2: each step gets its own
-// size, the default zoom 0 drawing 48-pixel tiles (16-pixel art at three times). Other callers
-// (a fixed ZoomNum / ZoomDenom) get the isometric renderer's q * 4 snapped to the art's cell.
+// Tile size for a zoom. The map's zoom runs from -14 to 16 in steps of 2 (16 steps). From the
+// art's own size up, every step is a whole multiple of the art, so its pixels stay square: the
+// default zoom 0 draws the art at twice its size, the interface's pixel size (16-pixel art: 32-pixel
+// tiles; 1x to 10x). The six steps below shrink it for an overview. Other callers (a fixed
+// ZoomNum / ZoomDenom) get the isometric renderer's q * 4 snapped to the art's cell.
 int32_t tile_size_for_zoom(int32_t zoom) {
-    static const int32_t kSizes[16] = {4, 8, 12, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160};
-    if (ZoomNum < 1) return kSizes[std::max(0, std::min(15, (zoom + 14) / 2))];
+    const int32_t step = std::max(0, std::min(15, (zoom + 14) / 2)), art = std::max(1, g_art.cell_width);
+    if (ZoomNum < 1) return step >= 6 ? art * (step - 5) : std::max(2, art * (step + 1) / 8);
     int32_t size = std::max(1, trunc_div4(ZoomNum * 0x32 / ZoomDenom + 1)) * 4;
     int32_t cell = std::max(1, g_art.cell_width);
     if (size >= cell) return (size + cell / 2) / cell * cell;

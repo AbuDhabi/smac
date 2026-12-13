@@ -88,6 +88,7 @@ bool parse_manifest(const std::string& path, Mod* out, std::string* error, std::
     palette = lower(buf);
     out->art_sheet_palette = palette == "sheet";
     if (palette != "sheet" && palette != "game") note(warning, "unknown [art] palette '" + palette + "', using game");
+    out->font_scale = ini_int(path, "font", "scale", 1, 1, 8);
     win32::GetPrivateProfileStringA("font", "faces", "", buf, sizeof(buf), path.c_str());
     for (std::string list = buf; !list.empty();) {
         size_t comma = list.find(',');

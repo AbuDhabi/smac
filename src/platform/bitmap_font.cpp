@@ -8,6 +8,7 @@ namespace platform {
 namespace {
 
 std::vector<BitmapFace> g_faces;
+int32_t g_scale = 1;
 
 struct Open {
     int32_t face, scale;
@@ -37,7 +38,8 @@ int32_t advance(const BitmapFace& f, uint8_t c) {
 
 }  // namespace
 
-void set_bitmap_faces(std::vector<BitmapFace> faces) {
+void set_bitmap_faces(std::vector<BitmapFace> faces, int32_t scale) {
+    g_scale = std::max(1, scale);
     std::sort(faces.begin(), faces.end(), [](const BitmapFace& a, const BitmapFace& b) { return a.height < b.height; });
     g_faces = std::move(faces);
 }
@@ -45,16 +47,9 @@ void set_bitmap_faces(std::vector<BitmapFace> faces) {
 bool bitmap_fonts_active() { return !g_faces.empty(); }
 
 BitmapPick bitmap_pick(int32_t pixels) {
-    BitmapPick best;
-    int32_t best_h = 0;
+    BitmapPick best{0, g_scale};
     for (int32_t i = 0; i < (int32_t)g_faces.size(); i++)
-        for (int32_t s = 1; s <= (i + 1 == (int32_t)g_faces.size() ? 8 : 1); s++) {  // only the largest face scales
-            int32_t h = g_faces[i].height * s;
-            if (h <= pixels && h > best_h) {
-                best_h = h;
-                best = {i, s};
-            }
-        }
+        if (g_faces[i].height * g_scale <= pixels) best.face = i;
     return best;
 }
 

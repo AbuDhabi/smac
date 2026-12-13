@@ -67,6 +67,7 @@ palette=game               ; game (default) or sheet: replacement art brings its
 
 [font]
 faces=font.pcx:8, small.pcx:6  ; optional bitmap fonts replacing the game's fonts, see 4.5
+scale=2                        ; screen pixels per font pixel (1-8)
 ```
 
 Validation:
@@ -196,10 +197,11 @@ cp1252 character in code order. Palette index 255 is background; any other index
 is as wide as its rightmost ink, plus one column of spacing; a character with no ink is drawn as
 `?`, and a space advances half a cell less one. ASCENT is the number of rows above the baseline.
 
-The game asks for fonts by em height in pixels. The engine draws the face whose cell is the
-tallest that is at most that height: each face at its own size, and the tallest face also at whole
-multiples (2x, 3x, ...), so the pixels stay square. A request smaller than every face gets the
-smallest. Bold and italic are not synthesised; underline is a row under the baseline. Lines are one
+Every face is drawn at `[font] scale` screen pixels per font pixel, so text has the same pixel
+size as the art around it. The game asks for fonts by em height in pixels; it gets the tallest face
+whose cell, times the scale, is at most that height, or the smallest face when none fits. The game
+lays text out in rows as tall as the font size, so keep the cells free of headroom rows: a
+12-pixel font at scale 2 has 6 rows for ascent and descent together. Bold and italic are not synthesised; underline is a row under the baseline. Lines are one
 art row apart. The highest-priority mod with `[font]` wins. The code is in
 `src/platform/bitmap_font.cpp`, called from the platform's `font_*` functions.
 
@@ -214,8 +216,8 @@ missing cells are simply not drawn. `mods/classic-tiles` is the reference sheet 
 columns); `tests/data/mods/topdown-demo` is a small, older test fixture.
 
 Cells are drawn scaled to the current zoom with nearest-neighbour sampling, so pixel art stays
-sharp. Zoom levels map to square sizes of 4, 8, 12, 16, 24, 32, 40, 48 (default), 56, 64, 80, 96,
-112, 128, 144 and 160 screen pixels.
+sharp. The 16 zoom levels draw the cell at 1/8, 2/8, ... 6/8 of its size for an overview, then at
+1x to 10x; the default zoom is 2x (32-pixel squares for 16-pixel cells), the interface's pixel size.
 
 **Palette.** `[tiles] palette=` chooses how the sheet's pixels are read:
 
@@ -384,9 +386,10 @@ original and drawn by code; no game files are read. It ships:
   `menu2.pcx`), the info pane's slid states (`iface_*`), and in `interface.pcx` the 51 box styles,
   the large popup frame and the button bars. The rest of `interface.pcx` and `console_x*` is kept
   from the game with raw 254. Panes, popups, menus and the base window take the new boxes.
-- `font.py` (called by `generate.py`): `font.pcx` (8 x 10 cells, 5 x 7 capitals) and
-  `font_small.pcx` (4 x 7 cells, 3 x 5 capitals, used below 10-pixel fonts), set by
-  `[font] faces=font.pcx:8, font_small.pcx:6`.
+- `font.py` (called by `generate.py`): `font_body.pcx` (6 x 6 cells, 3 x 5 capitals and lower
+  case), which most text uses, and `font.pcx` (8 x 8 cells, 5 x 7 letters) for fonts of 16 pixels
+  and more, both at 2x (`[font] scale=2`): the pixel size of the interface and of the map at its
+  default zoom.
 - `README.md`: a short description.
 
 The mod does not use `pixelate`: the art is already low-resolution and scales in whole steps with
