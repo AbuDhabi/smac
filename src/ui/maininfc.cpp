@@ -842,8 +842,11 @@ void maininfc_set_date() {
     UiRect u{std::min(d.left, g.left) - 3, std::min(d.top, g.top) - 3, std::max(d.right, g.right) + 3,
              std::max(d.bottom, g.bottom) + 3};
     Buffer_box_sprite(c, &u, box_def(21));
+    // (The top-down style's pixel font needs two lines, a descender and art-pixel gaps: the box
+    // takes the frame's margin above and below.)
+    if (MapTopdown_ui()) d.top -= 2, d.bottom += 2;
     Buffer_box_sprite(c, &d, box_def(18));
-    int32_t x = d.left + 3, y = main_interface().date.top + 3;
+    int32_t x = d.left + 3, y = d.top + 3;
     char year[64] = "";
     say_year(year);
     // The long form ("Mission Year 2161") when it fits the box, else the base window's "M.Y.".
@@ -851,7 +854,7 @@ void maininfc_set_date() {
     if (Font_width_2(f, date.c_str(), (int32_t)date.size()) > d.right - d.left - 6)
         date = std::string(label_get(0xB68 / 4)) + " " + year;
     write(c, date, x, y);
-    int32_t lhh = Buffer_text_line_height(c);
+    int32_t lhh = Buffer_text_line_height(c) - (MapTopdown_ui() ? 2 : 0);  // (an art pixel apart)
     const Faction& fa = Factions[CurrentPlayerFaction];
     write(c, std::string(label_get(0x24)) + ": " + num(fa.energy_credits - fa.hurry_cost_total), x, y + lhh);
 }
