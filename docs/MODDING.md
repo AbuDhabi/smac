@@ -205,7 +205,7 @@ is as wide as its rightmost ink, plus one column of spacing; a character with no
 `?`, and a space advances half a cell less one. ASCENT is the number of rows above the baseline.
 
 Every face is drawn at `[font] scale` screen pixels per font pixel, so text has the same pixel
-size as the art around it. The game asks for fonts by em height in pixels; it gets the tallest face
+size as the art around it. Text shadows are offset by whole font pixels too. The game asks for fonts by em height in pixels; it gets the tallest face
 whose cell, times the scale, is at most that height, or the smallest face when none fits. The game
 lays text out in rows as tall as the font size, so keep the cells free of headroom rows: a
 12-pixel font at scale 2 has 6 rows for ascent and descent together. Bold and italic are not synthesised; underline is a row under the baseline. Lines are one
@@ -260,7 +260,7 @@ An unknown value warns and falls back to `game`.
 | 43–47 | unused | |
 | 48–51 | shore toward screen up, right, down, left | on an ocean tile with land across that edge |
 | 52–55 | shore corner up-right, down-right, down-left, up-left | land only across that corner |
-| 56–59 | land corner cut, same order | on a land tile with water on both sides of the corner |
+| 56–59 | unused | (corners are rounded in code, see below) |
 | 60–63 | fog edge, up/right/down/left | dark fringe toward an unexplored tile |
 | 64–71 | river toward screen N, NE, E, SE, S, SW, W, NW | from the centre to that neighbour |
 | 72–79 | road, same order | |
@@ -274,7 +274,12 @@ An unknown value warns and falls back to `game`.
 | 134–159 | unused | |
 | 160–198 | font: `0`–`9`, `A`–`Z`, `-`, `*`, `/` | 3×5 art pixels at each cell's top-left |
 
-Draw order for one tile: ground, coast edges and corners, relief, river, forest, improvements,
+Where two kinds of land ground meet, each tile dithers its neighbour's ground into its first two
+art rows along that edge (half, then a quarter of the pixels). Where land and water turn a corner
+together, the corner is cut on a circle of 4 art pixels and filled with the other side's ground,
+with a surf line along the arc; the shore cell of the water tile stops short of a cut land corner.
+
+Draw order for one tile: ground, land edge dither, coast edges and corners, relief, river, forest, improvements,
 sensor, roads and tubes, resources (pod, monolith, bonus), territory border, fog edges, and a dark
 dither when the viewer does not see the tile this turn. Bases and units are drawn after all tiles,
 then the cursor. A unit gets a faction-coloured flag, its order letter (own units only) and a health
@@ -323,6 +328,7 @@ interface's pixel size (the art at 2x, `MapTopdown_ui_size()`):
 - the base window's resource map: the base's 21 tiles as a 5 x 5 block without its corners, worked
   tiles with their nutrients / minerals / energy as coloured digits; clicks pick tiles by square;
 - the base window's support map: the world map's overview, centred on the base;
+- support cost icons drawn on the 2-pixel grid at their own resolution;
 - units in the base window (production, supported units, garrison) and the change-production list
   as the map's unit sprites; facility and project pictures there are drawn at half resolution and
   doubled.

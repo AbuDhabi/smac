@@ -7,6 +7,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "platform/bitmap_font.h"
 #include "platform/ui_platform.h"
 
 int32_t FlyX, FlyY, FlyWidth, FlyUsed;
@@ -91,7 +92,8 @@ int32_t write_raw(Buffer* self, const char* text, int32_t x, int32_t y, int32_t 
     Font* font = self->fonts[font_slot];
     int32_t baseline = y + ascent;
     if (self->shadow_color[color_slot] != -1)
-        text_out(self, font, x + self->shadow_dx[color_slot], baseline + self->shadow_dy[color_slot], text, len,
+        text_out(self, font, x + self->shadow_dx[color_slot] * platform::bitmap_font_scale(font->handle),
+                 baseline + self->shadow_dy[color_slot] * platform::bitmap_font_scale(font->handle), text, len,
                  self->shadow_color[color_slot]);
     text_out(self, font, x, baseline, text, len, self->text_color[color_slot]);
     return x + Font_width_2(font, text, len);

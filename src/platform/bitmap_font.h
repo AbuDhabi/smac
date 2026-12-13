@@ -38,6 +38,8 @@ BitmapPick bitmap_pick(int32_t pixels);
 constexpr int32_t kBitmapHandleBase = 0x40000000;
 int32_t bitmap_font_open(int32_t pixels, bool bold, bool underline);
 void bitmap_font_close(int32_t handle);
+// Screen pixels per font pixel of a handle (1 for any other font): text shadows step by it.
+int32_t bitmap_font_scale(int32_t handle);
 bool bitmap_font_metrics(int32_t handle, FontMetrics* out);
 int32_t bitmap_font_text_width(int32_t handle, const char* text, int32_t len);
 bool bitmap_font_render(int32_t handle, const char* text, int32_t len, std::vector<uint8_t>* mask, int32_t* w,

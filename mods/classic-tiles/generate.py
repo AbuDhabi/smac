@@ -229,24 +229,22 @@ put(15, Cell(T))
 
 # ---- relief and vegetation (overlays) -----------------------------------------------------------
 
-hills = Cell(T, 90)
-for cx, cy, r in ((11, 7, 4), (5, 12, 5), (13, 14, 3)):  # back to front
-    for y in range(CELL):
-        for x in range(CELL):
-            dx, dy = x - cx, (y - cy) * 1.4
-            if dy <= 0 and dx * dx + dy * dy <= r * r:
-                hills.set(x, y, 'hill_l' if dx < -r // 3 else 'hill' if dx <= r // 3 else 'hill_d')
-    hills.set(cx - 1, cy - int(r / 1.4), 'moist_l')
-hills.outline('hill_d')
-put(16, hills)
+def mounds(seed, heaps):
+    """Earth heaps (cx, cy, r), back to front, lit from the left."""
+    c = Cell(T, seed)
+    for cx, cy, r in heaps:
+        for y in range(CELL):
+            for x in range(CELL):
+                dx, dy = x - cx, (y - cy) * 1.4
+                if dy <= 0 and dx * dx + dy * dy <= r * r:
+                    c.set(x, y, 'hill_l' if dx < -r // 3 else 'hill' if dx <= r // 3 else 'hill_d')
+        c.set(cx - 1, cy - int(r / 1.4), 'moist_l')
+    c.outline('hill_d')
+    return c
 
-rocks = Cell(T, 91)
-for cx, cy in ((4, 6), (11, 5), (8, 11), (13, 12), (3, 12)):
-    rocks.rect(cx - 1, cy - 1, cx + 1, cy, 'rock')
-    rocks.set(cx - 1, cy - 1, 'rock_l')
-    rocks.hline(cx - 1, cx + 1, cy + 1, 'rock_d')
-    rocks.set(cx + 2, cy, 'rock_d')
-put(17, rocks)
+
+put(16, mounds(90, ((10, 8, 3), (5, 13, 3))))  # rolling: two low heaps
+put(17, mounds(91, ((11, 7, 4), (5, 12, 5), (13, 14, 3))))  # rocky: a cluster of them
 
 mountains = Cell(T, 92)
 for peak_x, peak_y, half, base_y in ((6, 2, 6, 14), (12, 6, 4, 14)):
@@ -403,49 +401,46 @@ def sprite(seed, rows, key, edge):
     return c
 
 
+# Resource specials are small (about 10 pixels) so the ground still shows around them.
 # Nutrients: a spiky green shrub.
 put(34, sprite(120, [
     "",
     "",
-    "     l    l",
-    "  l  l l  l  l",
-    "   l el e le l",
-    " l  leeleele  l",
-    "  l lelEeleel l",
-    "   eleeEelEele",
-    " leeleEeEleEeel",
-    "  eEeEeEEeEeEe",
-    "   EeEEEEEEEeE",
-    "    EEEEEEEEE",
+    "",
+    "      e   e",
+    "   e  e   e  e",
+    "   e  e   e  e",
+    "    e eE eE e",
+    "  e eEeEEeEe e",
+    "   eeEeEEEeEee",
+    "     EEEEEEE",
+    "      EEEEE",
 ], {'l': 'rainy_l', 'e': 'leaf_l', 'E': 'leaf'}, 'leaf_d'))
 
 # Minerals: a cluster of blue crystals.
 put(35, sprite(121, [
     "",
+    "",
+    "",
     "        w",
-    "       wBb",
-    "   w   wBbd",
-    "  wBb  wBbd",
-    "  wBbd wBbd  w",
-    "  wBbd wBbbd wBd",
-    "   Bbd wBbbd wBd",
-    "   Bbd wBbbd  Bd",
-    "    bdwBBbbd bd",
-    "    bdwBbbbdbd",
-    "     dwBbbbd",
-    "      dbbdd",
+    "       wBd",
+    "    w  wBd",
+    "   wBd wBbd",
+    "   wBdwBbbdw",
+    "    BdwBbbwBd",
+    "    bdwBbbBd",
+    "     dBbbbd",
+    "      dbbd",
 ], {'w': 'white', 'B': 'river_l', 'b': 'river', 'd': 'deep_l'}, 'black'))
 
 # Energy: a yellow sunburst.
 energy = Cell(T, 122)
-for k in range(16):  # rays: long on the axes and diagonals, short between
-    a = k * math.pi / 8
-    r = 7 if k % 2 == 0 else 5
-    energy.line(8, 8, round(8 + r * math.cos(a)), round(8 + r * math.sin(a)), 'orange' if k % 2 else 'yellow')
-energy.disc(8, 8, 3, 'yellow')
+for k in range(8):  # rays: long on the axes, short on the diagonals
+    a = k * math.pi / 4
+    r = 5 if k % 2 == 0 else 4
+    energy.line(8, 8, round(8 + r * math.cos(a)), round(8 + r * math.sin(a)), 'yellow' if k % 2 == 0 else 'orange')
+energy.disc(8, 8, 2, 'yellow')
 energy.set(7, 7, 'white')
-energy.set(7, 6, 'white')
-energy.set(6, 7, 'white')
 energy.outline('arid_x')
 put(36, energy)
 
@@ -573,17 +568,6 @@ for k in range(4):
             elif d <= 3.5 and c.rng.random() < 0.15:
                 c.set(x, y, 'foam')
     put(52 + k, c)
-    # Land tile with water on both sides of a corner: the corner rounded off into shallow water.
-    w = Cell(T, 180 + k)
-    cx, cy = [(16, -1), (16, 16), (-1, 16), (-1, -1)][k]
-    for y in range(CELL):
-        for x in range(CELL):
-            d = ((x - cx) ** 2 + (y - cy) ** 2) ** 0.5
-            if d <= 4.5:
-                w.set(x, y, 'shelf' if w.rng.random() < 0.85 else 'shelf_l')
-            elif d <= 5.5 and w.rng.random() < 0.75:
-                w.set(x, y, 'wave')
-    put(56 + k, w)
 
 for e in range(4):  # fog fringe toward unexplored tiles
     c = Cell(T, 190 + e)

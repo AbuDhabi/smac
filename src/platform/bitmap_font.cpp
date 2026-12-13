@@ -63,6 +63,11 @@ int32_t bitmap_font_open(int32_t pixels, bool, bool underline) {
 
 void bitmap_font_close(int32_t handle) { g_open.erase(handle); }
 
+int32_t bitmap_font_scale(int32_t handle) {
+    const Open* o = find(handle);
+    return o ? o->scale : 1;
+}
+
 bool bitmap_font_metrics(int32_t handle, FontMetrics* out) {
     const Open* o = find(handle);
     if (!o) return false;

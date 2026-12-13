@@ -38,6 +38,8 @@ C = {
     'black': (0, 0, 0),
     # mouse cursors
     'skn': (220, 160, 120), 'skn_d': (160, 100, 70), 'olv': (196, 190, 90),
+    'skn_l': (240, 196, 156), 'hair_k': (34, 26, 20), 'pur': (120, 70, 150), 'alien': (150, 210, 200),
+    'alien_d': (80, 150, 150),
     'yel': (248, 220, 56), 'yel_d': (204, 140, 24), 'brn': (92, 56, 24), 'wht': (240, 240, 232),
 }
 
@@ -667,6 +669,162 @@ def cursors():
     return a
 
 
+def icons_pcx():
+    """ICONS.PCX's scroll bar buttons and thumbs (src/ui/scroll.cpp), as 2x2 art; the rest kept."""
+    a = Art(800, 600, KEEP)
+
+    def blk(x0, y0, n, fn):
+        for v in range(n):
+            for u in range(n):
+                c = fn(u, v)
+                if c:
+                    a.rect(x0 + u * 2, y0 + v * 2, x0 + u * 2 + 2, y0 + v * 2 + 2, c)
+
+    def up(u, v, n):  # a triangle pointing up, centred in an n x n square
+        if n < 8:  # small: rows of 1, 3, 5
+            return 1 <= v <= 3 and abs(u - 2) <= v - 1
+        k = v - 2  # big: rows of 2, 2, 4, 4, 6, 6
+        return 0 <= k < 6 and abs(u - (n - 1) / 2) <= k // 2 + 0.5
+
+    turns = (lambda u, v, n: up(u, v, n), lambda u, v, n: up(u, n - 1 - v, n),
+             lambda u, v, n: up(v, u, n), lambda u, v, n: up(v, n - 1 - u, n))
+    for row, tri in enumerate(turns):
+        for k, (face, ink) in enumerate((('n1', 'p2'), ('n1', 'pm'), ('n2', 'p3'))):
+            def big(u, v, tri=tri, face=face, ink=ink):
+                if (u in (0, 11) and v in (0, 11)):
+                    return None  # rounded corners
+                if u in (0, 11) or v in (0, 11):
+                    return 'n0'
+                return ink if tri(u - 1, v - 1, 10) else face
+            blk(0x68 + k * 0x19, 1 + row * 0x19, 12, big)
+
+            def small(u, v, tri=tri, face=face, ink=ink):
+                return ink if tri(u, v, 5) else face
+            blk(0xC0 + k * 0xB, 1 + row * 0xB, 5, small)
+
+    def thumb(n):
+        def fn(u, v):
+            if u in (0, n - 1) or v in (0, n - 1):
+                return 'n0'
+            if u == 1 or v == 1:
+                return 'p3'
+            if u == n - 2 or v == n - 2:
+                return 'p1'
+            return 'p2'
+        return fn
+    blk(0x68, 0x65, 9, thumb(9))
+    blk(0xE1, 1, 5, thumb(5))
+    return a
+
+
+# Citizens: (skin, skin shade, hair, hat / None, body, mouth -1 frown .. 1 smile, angry brows, extra)
+CITIZENS = {
+    'worker0': ('skn', 'skn_d', 'brn', None, 'gry', 0, False, None),
+    'worker1': ('skn_d', 'brn', 'hair_k', None, 'gry_d', 0, False, None),
+    'talent0': ('skn', 'skn_d', 'brn', 'yel', 'b2', 1, False, None),
+    'talent1': ('skn_d', 'brn', 'hair_k', 'yel', 'b2', 1, False, None),
+    'drone0': ('red_l', 'red', 'hair_k', None, 'red_d', -1, False, None),
+    'drone1': ('red_l', 'red', 'red_d', None, 'red_d', -1, False, None),
+    'super0': ('red', 'red_d', 'black', None, 'black', -1, True, None),
+    'super1': ('red', 'red_d', 'red_d', None, 'black', -1, True, None),
+    # specialists: technician, librarian, engineer, doctor, thinker, transcend, empath (game order)
+    'spec0': ('skn', 'skn_d', 'brn', 'org', 'org_d', 0, False, None),
+    'spec1': ('skn', 'skn_d', 'gry', None, 'pur', 0, False, 'glasses'),
+    'spec2': ('skn_d', 'brn', 'hair_k', 'yel', 'yel_d', 0, False, None),
+    'spec3': ('skn', 'skn_d', 'brn', 'wht', 'wht', 0, False, 'cross'),
+    'spec4': ('skn', 'skn_d', 'gry_l', None, 'p2', 0, False, 'glasses'),
+    'spec5': ('skn_l', 'skn', 'wht', None, 'wht', 1, False, 'halo'),
+    'spec6': ('skn', 'skn_d', 'brn', 'grn', 'grn_d', 1, False, None),
+}
+
+
+def citizen(a, x0, y0, w, h, kind, alien=False):
+    """One citizen portrait in the w x h screen rectangle at (x0, y0): a simple face on a dark field,
+    drawn in 2x2 blocks on the file's even grid (the odd edge column or row is border)."""
+    skin, shade, hair, hat, body, mouth, angry, extra = CITIZENS[kind]
+    if alien:
+        skin, shade = ('alien', 'alien_d') if not kind.startswith(('drone', 'super')) else ('red_l', 'red')
+        hair = None
+    a.rect(x0, y0, x0 + w, y0 + h, 'n0')
+    bx, by = x0 + (x0 & 1), y0 + (y0 & 1)
+    W, H = (x0 + w - bx) // 2, (y0 + h - by) // 2
+    cx, cy = (W - 1) / 2, H * 0.47
+    rx, ry = W * 0.30, H * (0.34 if alien else 0.30)
+    eye_y, mouth_y = round(cy), round(cy + ry * 0.55)
+    ex = max(1, round(rx * 0.45))
+    for v in range(H):
+        for u in range(W):
+            c = 'n1' if 0 < u < W - 1 and 0 < v < H - 1 else 'n0'
+            # shoulders
+            sx, sy = (u - cx) / (W * 0.46), (v - H) / (H * 0.30)
+            if sx * sx + sy * sy <= 1 and 0 < u < W - 1 and v < H - 1:
+                c = body
+            dx, dy = (u - cx) / rx, (v - cy) / ry
+            if abs(u - cx) <= rx * 0.35 and cy + ry * 0.8 <= v <= cy + ry * 1.35 and c != 'n0':
+                c = shade  # neck
+            if dx * dx + dy * dy <= 1:
+                c = shade if dx > 0.55 else skin
+                if hair and dy < -0.45:
+                    c = hair
+                if hat and dy < -0.25:
+                    c = hat
+            elif hair and (dx * dx + dy * dy <= 1.35) and dy < 0.1 and not alien:
+                c = hair
+            if extra == 'halo' and abs(dx * dx + (dy + 0.9) ** 2 * 4 - 1.2) < 0.35 and dy < -0.7:
+                c = 'yel'
+            a.rect(bx + u * 2, by + v * 2, bx + u * 2 + 2, by + v * 2 + 2, c)
+    def dot(u, v, c):
+        if 0 < u < W - 1 and 0 < v < H - 1:
+            a.rect(bx + u * 2, by + v * 2, bx + u * 2 + 2, by + v * 2 + 2, c)
+    l, r = round(cx - ex), round(cx + ex)
+    if alien:  # large dark eyes
+        for e in (l, r):
+            dot(e, eye_y, 'black')
+            dot(e, eye_y - 1, 'black')
+    else:
+        dot(l, eye_y, 'black')
+        dot(r, eye_y, 'black')
+    if angry:
+        dot(l - 1, eye_y - 2, 'black')
+        dot(l, eye_y - 1, 'black')
+        dot(r + 1, eye_y - 2, 'black')
+        dot(r, eye_y - 1, 'black')
+    if extra == 'glasses':
+        for e in (l, r):
+            dot(e - 1, eye_y, 'b3')
+            dot(e + 1, eye_y, 'b3')
+        dot(round(cx), eye_y, 'b3')
+    if extra == 'cross' and hat:
+        hy = round(cy - ry * 0.75)
+        dot(round(cx), hy, 'red')
+        dot(round(cx), hy - 1, 'red')
+        dot(round(cx) - 1, hy, 'red')
+        dot(round(cx) + 1, hy, 'red')
+    ml, mr = round(cx - ex * 0.7), round(cx + ex * 0.7)
+    for u in range(ml, mr + 1):
+        dot(u, mouth_y, 'red_d' if not kind.startswith(('drone', 'super')) else 'black')
+    if mouth:  # corners up (smile) or down (frown)
+        dot(ml - 1, mouth_y - mouth, 'red_d' if mouth > 0 else 'black')
+        dot(mr + 1, mouth_y - mouth, 'red_d' if mouth > 0 else 'black')
+
+
+def citizen_sheets():
+    """newicons.pcx and aliencit.pcx citizens (src/ui/basewin_draw.cpp load_resource_icons); the
+    rest of both sheets kept."""
+    kinds = ['worker0', 'worker1', 'talent0', 'talent1', 'drone0', 'drone1', 'super0', 'super1']
+    kinds += ['spec%d' % i for i in range(7)]
+    n = Art(800, 600, KEEP)
+    for i, k in enumerate(kinds):
+        citizen(n, 1 + i * 0x27, 0x1F5, 0x26, 0x30, k)
+        citizen(n, 0x2C + i * 0x1F, 0x1CA, 0x1E, 0x26, k)
+    al = Art(441, 107, KEEP)
+    akinds = ['worker0', 'talent0', 'drone0', 'super0'] + ['spec%d' % i for i in range(7)]
+    for i, k in enumerate(akinds):
+        citizen(al, 1 + i * 0x1F, 1, 0x1E, 0x26, k, alien=True)
+        citizen(al, 1 + i * 0x27, 0x29, 0x26, 0x30, k, alien=True)
+    return n, al
+
+
 def build_all(folder):
     folder = Path(folder)
     files = {
@@ -682,6 +840,9 @@ def build_all(folder):
         'menu.pcx': menu(True),
         'menu2.pcx': menu(False),
         'Cursor.pcx': cursors(),
+        'Icons.pcx': icons_pcx(),
+        'newicons.pcx': citizen_sheets()[0],
+        'aliencit.pcx': citizen_sheets()[1],
     }
     for name, art in files.items():
         art.save(folder / name)

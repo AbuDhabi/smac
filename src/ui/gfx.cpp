@@ -10,6 +10,7 @@
 
 #include "engine/prefs.h"
 #include "engine/ui_bridge.h"
+#include "platform/bitmap_font.h"
 #include "platform/ui_platform.h"
 #include "platform/win32.h"
 #include "ui/colortables.h"
@@ -703,7 +704,9 @@ int32_t THISCALL Buffer_write_raw_l(Buffer* self, const char* text, int32_t x, i
     y += font->ascent_above - font->ascent;
     int32_t slot = 0;
     if (self->shadow_color[slot] != -1)
-        text_out(self, font, x + self->shadow_dx[slot], y + self->shadow_dy[slot], text, len, self->shadow_color[slot]);
+        text_out(self, font, x + self->shadow_dx[slot] * platform::bitmap_font_scale(font->handle),
+                 y + self->shadow_dy[slot] * platform::bitmap_font_scale(font->handle), text, len,
+                 self->shadow_color[slot]);
     text_out(self, font, x, y, text, len, self->text_color[slot]);
     return x + Font_width_2(font, text, len);
 }

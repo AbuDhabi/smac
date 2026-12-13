@@ -4,6 +4,7 @@
 #include "ui/maptopdown.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <vector>
@@ -56,7 +57,6 @@ enum Cell : int32_t {
     kTubeCentre = 42,
     kShore = 48,        // 48..51: ocean tile, land across the up/right/down/left edge
     kShoreCorner = 52,  // 52..55: ocean tile, land only across the up-right/down-right/down-left/up-left corner
-    kLandCorner = 56,   // 56..59: land tile rounded off at that corner (water on both sides of it)
     kFogEdge = 60,      // 60..63: dark fringe toward an unexplored tile across that edge
     kRiver = 64,        // 64..71: river from the centre toward screen N, NE, E, SE, S, SW, W, NW
     kRoad = 72,         // 72..79
@@ -258,6 +258,74 @@ MAP* neighbour(int32_t x, int32_t y, int32_t d) { return tile_at(x + kDirX[d], y
 
 int32_t variant(int32_t x, int32_t y) { return ((x * 7 + y * 13 + (x >> 2) * 5) >> 1) & 1; }
 
+// The ground cell of a tile as faction f knows it (-1: unexplored), and a key that is equal for
+// tiles of the same kind of ground (their variants differ only in texture).
+int32_t ground_cell(const MAP* sq, int32_t f, int32_t x, int32_t y, int32_t* kind = nullptr) {
+    if (!sq || unexplored(sq, f)) return -1;
+    const bool surveyed_only = !knows(sq, f);
+    const uint32_t items = surveyed_only ? 0 : known_items(sq, f);
+    const int32_t var = variant(x, y);
+    int32_t k, cell;
+    if (items & BIT_FUNGUS) {
+        k = 100 + is_ocean(sq);
+        cell = is_ocean(sq) ? kFungusSea : kFungusLand;
+    } else if (is_ocean(sq)) {
+        k = 10 + std::min(2, sq->climate >> 5);
+        cell = kOcean + (k - 10) + var * 3;
+    } else {
+        k = surveyed_only ? 0 : std::min(2, (sq->climate & 0x18) >> 3);
+        cell = kLand + k + var * 3;
+    }
+    if (kind) *kind = k;
+    return cell;
+}
+
+// Draws the art pixels (u, v) of a cell for which mask(u, v) holds, in `ink` if given.
+template <class Mask>
+void blit_mask(Buffer* dest, int32_t index, int32_t tx, int32_t ty, int32_t s, Mask mask, int32_t ink = -1) {
+    if (index < 0 || index >= cell_count()) return;
+    const int32_t cw = g_art.cell_width, ch = g_art.cell_height;
+    const int32_t sx0 = (index % g_art.columns) * cw, sy0 = (index / g_art.columns) * ch;
+    const int32_t l = std::max(tx, dest->clip.left), r = std::min(tx + s, dest->clip.right);
+    const int32_t t = std::max(ty, dest->clip.top), b = std::min(ty + s, dest->clip.bottom);
+    for (int32_t y = t; y < b; y++) {
+        const int32_t v = (y - ty) * ch / s;
+        const uint8_t* src = g_sheet.data + (size_t)(sy0 + v) * g_sheet.stride + sx0;
+        uint8_t* dst = dest->data + (size_t)y * dest->stride;
+        for (int32_t x = l; x < r; x++) {
+            const int32_t u = (x - tx) * cw / s;
+            if (!mask(u, v)) continue;
+            const uint8_t p = src[u];
+            if (p == kKey && ink < 0) continue;
+            dst[x] = ink >= 0 ? (uint8_t)ink : p;
+        }
+    }
+}
+
+// Rounded coast corners: the corner of the square at diagonal c (0 up-right, clockwise) is cut on
+// a circle of radius kRound art pixels. corner_dist is the distance of art pixel (u, v) from the
+// circle's centre, or -1 outside the corner's kRound x kRound square.
+constexpr int32_t kRound = 4;
+float corner_dist(int32_t c, int32_t u, int32_t v) {
+    const int32_t n = g_art.cell_width;
+    const bool right = c == 0 || c == 1, down = c == 1 || c == 2;
+    if (right ? u < n - kRound : u >= kRound) return -1;
+    if (down ? v < n - kRound : v >= kRound) return -1;
+    const float cx = right ? n - kRound : kRound, cy = down ? n - kRound : kRound;
+    const float dx = u + 0.5f - cx, dy = v + 0.5f - cy;
+    return std::sqrt(dx * dx + dy * dy);
+}
+
+// The surf colour: the first opaque pixel of the top shore cell's edge row.
+int32_t surf_color() {
+    const int32_t cw = g_art.cell_width;
+    const uint8_t* row = g_sheet.data + (size_t)((kShore / g_art.columns) * g_art.cell_height) * g_sheet.stride +
+                         (kShore % g_art.columns) * cw;
+    for (int32_t u = 0; u < cw; u++)
+        if (row[u] != kKey) return row[u];
+    return -1;
+}
+
 void draw_connections(Buffer* dest, int32_t x, int32_t y, int32_t tx, int32_t ty, int32_t s, int32_t f,
                       uint32_t bit, int32_t first, int32_t centre) {
     bool link[8];
@@ -435,23 +503,75 @@ int32_t draw_tile(Buffer* dest, uint8_t* win, int32_t f, int32_t zoom, int32_t s
     else if (ocean) blit(dest, kOcean + std::min(2, alt) + var * 3, px, py, s);
     else blit(dest, kLand + rain + var * 3, px, py, s);
 
-    // Coasts: surf on the water side of every land edge, rounded land corners.
+    // Land meeting other land: a short dither of each neighbour's ground into this tile's edge.
+    int32_t kind = 0;
+    ground_cell(sq, f, x, y, &kind);
+    if (!ocean)
+        for (int32_t e = 0; e < 4; e++) {
+            const int32_t nx = x + kDirX[e * 2], ny = y + kDirY[e * 2];
+            MAP* n = tile_at(nx, ny);
+            int32_t nk = 0, cell = ground_cell(n, f, nx, ny, &nk);
+            if (cell < 0 || is_ocean(n) || nk == kind) continue;
+            const int32_t last = g_art.cell_width - 1;
+            blit_mask(dest, cell, px, py, s, [&](int32_t u, int32_t v) {
+                const int32_t k = e == 0 ? v : e == 1 ? last - u : e == 2 ? last - v : u;
+                const int32_t i = (e & 1) ? v : u;
+                return (k == 0 && ((i + e) & 1) == 0) || (k == 1 && (i & 3) == ((e & 2) ? 3 : 1));
+            });
+        }
+
+    // Coasts: surf on the water side of every land edge, and corners rounded where land and water
+    // turn a corner together.
     bool land_at[8];
     for (int32_t d = 0; d < 8; d++) {
         MAP* n = neighbour(x, y, d);
         land_at[d] = n ? !is_ocean(n) : !ocean;
     }
+    const int32_t surf = surf_color();
     if (ocean) {
-        for (int32_t e = 0; e < 4; e++)
-            if (land_at[e * 2]) blit(dest, kShore + e, px, py, s);
+        // A land tile across edge e rounds its corner (and the surf stops short of it) when the
+        // water continues round that corner.
+        bool cut[4];
         for (int32_t c = 0; c < 4; c++) {
-            int32_t d = c * 2 + 1;
+            const int32_t d = c * 2 + 1;
+            cut[c] = !land_at[d];
+        }
+        for (int32_t e = 0; e < 4; e++) {
+            if (!land_at[e * 2]) continue;
+            const int32_t ca = (e + 3) & 3, cb = e;  // the corners at either end of edge e
+            const bool trim_a = cut[ca] && !land_at[(e * 2 + 6) & 7], trim_b = cut[cb] && !land_at[(e * 2 + 2) & 7];
+            blit_mask(dest, kShore + e, px, py, s, [&](int32_t u, int32_t v) {
+                return !(trim_a && corner_dist(ca, u, v) >= 0) && !(trim_b && corner_dist(cb, u, v) >= 0);
+            });
+        }
+        for (int32_t c = 0; c < 4; c++) {
+            const int32_t d = c * 2 + 1;
             if (land_at[d] && !land_at[d - 1] && !land_at[(d + 1) & 7]) blit(dest, kShoreCorner + c, px, py, s);
+            if (land_at[d - 1] && land_at[(d + 1) & 7]) {
+                // Land on both sides: the water's corner rounded off with the land's ground.
+                int32_t cell = -1;
+                for (int32_t dd : {d - 1, (d + 1) & 7})
+                    if (cell < 0) cell = ground_cell(neighbour(x, y, dd), f, x + kDirX[dd], y + kDirY[dd]);
+                if (cell >= 0) blit_mask(dest, cell, px, py, s, [&](int32_t u, int32_t v) { return corner_dist(c, u, v) > kRound; });
+                if (surf >= 0)
+                    blit_mask(dest, cell, px, py, s, [&](int32_t u, int32_t v) {
+                        const float r = corner_dist(c, u, v);
+                        return r > kRound - 1.2f && r <= kRound;
+                    }, surf);
+            }
         }
     } else {
         for (int32_t c = 0; c < 4; c++) {
-            int32_t d = c * 2 + 1;
-            if (!land_at[d - 1] && !land_at[(d + 1) & 7] && !land_at[d]) blit(dest, kLandCorner + c, px, py, s);
+            const int32_t d = c * 2 + 1;
+            if (land_at[d - 1] || land_at[(d + 1) & 7] || land_at[d]) continue;
+            // Water on both sides and across the corner: the land's corner rounded off.
+            const int32_t dd = d - 1, cell = ground_cell(neighbour(x, y, dd), f, x + kDirX[dd], y + kDirY[dd]);
+            if (cell >= 0) blit_mask(dest, cell, px, py, s, [&](int32_t u, int32_t v) { return corner_dist(c, u, v) > kRound; });
+            if (surf >= 0)
+                blit_mask(dest, kOcean, px, py, s, [&](int32_t u, int32_t v) {
+                    const float r = corner_dist(c, u, v);
+                    return r > kRound && r <= kRound + 1.2f;
+                }, surf);
         }
     }
 

@@ -16,6 +16,9 @@ read or copied.
   the game files of the same names and sizes.
 - `Cursor.pcx`: the mouse cursors (go-to arrow, rally point, targets...) as chunky pixel art, drawn
   by `ui.py` on the game's hot spots.
+- `Icons.pcx`: the scroll bar buttons and thumbs; the rest of the sheet is kept.
+- `newicons.pcx`, `aliencit.pcx`: simple pixel portraits of the citizens and specialists (human and
+  alien), drawn by `ui.py` on the sheets' even pixel grid; the rest of the sheets is kept.
 - `font_body.pcx`, `font.pcx`: pixel fonts that replace the game's fonts (drawn by `font.py`).
 
 ## How the map looks
