@@ -533,7 +533,37 @@ bool video_init_display(const char* title, const display::Settings& settings, in
     return g_texture != nullptr;
 }
 
+namespace {
+SDL_Cursor* g_cursor_image = nullptr;
+}
+
+bool set_cursor_image(const uint32_t* rgba, int32_t w, int32_t h, int32_t hot_x, int32_t hot_y) {
+    if (!g_window) return false;
+    SDL_Cursor* old = g_cursor_image;
+    g_cursor_image = nullptr;
+    if (rgba && w > 0 && h > 0) {
+        // Whole multiples of the art, as the window scales the frame.
+        int32_t ww = 0, wh = 0;
+        SDL_GetWindowSize(g_window, &ww, &wh);
+        const int32_t k = std::max(1, std::min(g_width > 0 ? ww / g_width : 1, g_height > 0 ? wh / g_height : 1));
+        std::vector<uint32_t> big((size_t)w * k * h * k);
+        for (int32_t y = 0; y < h * k; y++)
+            for (int32_t x = 0; x < w * k; x++) big[(size_t)y * w * k + x] = rgba[(size_t)(y / k) * w + x / k];
+        SDL_Surface* s =
+            SDL_CreateRGBSurfaceWithFormatFrom(big.data(), w * k, h * k, 32, w * k * 4, SDL_PIXELFORMAT_RGBA32);
+        if (s) {
+            g_cursor_image = SDL_CreateColorCursor(s, hot_x * k, hot_y * k);
+            SDL_FreeSurface(s);
+        }
+    }
+    SDL_SetCursor(g_cursor_image ? g_cursor_image : SDL_GetDefaultCursor());
+    if (old) SDL_FreeCursor(old);
+    return g_cursor_image != nullptr || !rgba;
+}
+
 void video_shutdown() {
+    if (g_cursor_image) SDL_FreeCursor(g_cursor_image);
+    g_cursor_image = nullptr;
     g_glyphs.clear();
     for (auto& f : g_ttf_cache)
         if (f.second) TTF_CloseFont(f.second);

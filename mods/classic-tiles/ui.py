@@ -435,6 +435,45 @@ def icons(a):
                 return 'n0'
             return back
         blk(0x14C, 1 + 0x31 * i, 48, 48, staple)
+    for k, back in enumerate(('p0', 'p1', 'p2')):
+        # The world map / detail map buttons (console_frame.cpp): 54 x 32, a planet and a map grid;
+        # the first state shows only the wireframe.
+        lit = k > 0
+
+        def globe(u, v, back=back, lit=lit):
+            if u in (0, 26) or v in (0, 15):
+                return 'n0'
+            dx, dy = u - 13, v - 7.5
+            r2 = dx * dx + dy * dy
+            if r2 > 42:
+                return back
+            if r2 > 33:
+                return 'n0'
+            if not lit:
+                # meridians bow outward with the sphere; parallels every third row
+                bow = abs(dy) / 7
+                mer = any(abs(dx - m * (1 - 0.35 * bow * bow)) < 0.5 for m in (-4, 0, 4))
+                return 'b2' if mer or v in (2, 5, 10, 13) else 'n0'
+            land = math.sin(u * 0.9 + v * 0.4) + math.cos(v * 1.1 - u * 0.3) > 0.1
+            c = ('olv' if (u + v) % 5 else 'org') if land else 'b1'
+            if dx < -2 and dy < -2 and r2 < 18:
+                c = 'org_l' if land else 'b2'  # lit from the upper left
+            if dx > 3 and dy > 0:
+                c = 'grn_d' if land else 'n2'
+            return c
+        blk(0x214, 0x8F + 0x21 * k, 54, 32, globe)
+
+        def grid(u, v, back=back, lit=lit):
+            if u in (0, 26) or v in (0, 15):
+                return 'n0'
+            if not (3 <= u <= 23 and 2 <= v <= 13):
+                return back
+            if (u - 3) % 4 == 0 or (v - 2) % 4 == 3:
+                return 'b2' if lit else 'p2'
+            if lit and 11 <= u <= 15 and 5 <= v <= 9:
+                return 'org_l' if (u + v) % 3 else 'olv'
+            return 'n0'
+        blk(0x24B, 0x8F + 0x21 * k, 54, 32, grid)
     for x0, y0, c in ((0x18D, 1, 'org'), (0x1A2, 1, 'org_l'), (0x18D, 0x16, 'grn'), (0x1A2, 0x16, 'olv'),
                       (0x18D, 0x2B, 'p2'), (0x1A2, 0x2B, 'b3'), (0x18D, 0x40, 'gry_d'), (0x1A2, 0x40, 'red'),
                       (0x1B7, 0x40, 'n0')):
@@ -592,6 +631,10 @@ def cursors():
         hx, hy = HOT[i]
         paint(i, rows, key, hx - 1, hy - 1)
 
+    # The plain pointer (cell 0, empty in the game's file, so the system arrow is used there; with
+    # art here the game uses it instead). No hot-spot marks: the hot spot is the cell's corner.
+    paint(0, ["k", "kk", "kwk", "kwwk", "kwwwk", "kwwwwk", "kwwwwwk", "kwwwkkkk", "kwkwk", "kk kwk", "k  kwk",
+              "    kk"], {'k': 'black', 'w': 'wht'}, 0, 0)
     yellow = {'k': 'black', 'y': 'yel', 'Y': 'yel_d', 'b': 'brn', 'o': 'org'}
     go(1, ARROW, yellow)  # go to
     go(2, [r.replace('yyk', 'byk') if n >= 4 else r for n, r in enumerate(ARROW)], yellow)
@@ -825,6 +868,78 @@ def citizen_sheets():
     return n, al
 
 
+def multi():
+    """multi.pcx: the commlink panel's strips, its Council button (three states) and the chat flags
+    (src/ui/multiwin.cpp), as 2x2 art; the rest kept."""
+    a = Art(800, 259, KEEP)
+
+    def blk(x0, y0, w, h, fn):
+        for v in range((h + 1) // 2):
+            for u in range((w + 1) // 2):
+                c = fn(u, v, (w + 1) // 2, (h + 1) // 2)
+                if c:
+                    a.rect(x0 + u * 2, y0 + v * 2, min(x0 + w, x0 + u * 2 + 2), min(y0 + h, y0 + v * 2 + 2), c)
+
+    def strip(face, edge='b1'):
+        def fn(u, v, W, H):
+            if u == 0 or u == W - 1:
+                return 'n0'
+            if u == 1 or u == W - 2:
+                return edge
+            return face
+        return fn
+
+    def metal(u, v, W, H):
+        if v == 0:
+            return 'm3'
+        if v == H - 1:
+            return 'm0'
+        return 'm2' if (u * 7 + v * 3) % 11 else 'mr'
+
+    def time(u, v, W, H):
+        if u in (0, W - 1):
+            return 'n0'
+        if 2 <= u <= W - 3 and 2 <= v <= H - 3:
+            corner = (u in (2, W - 3)) and (v in (2, H - 3))
+            if corner:
+                return 'n1'
+            if u in (2, W - 3) or v in (2, H - 3):
+                return 'b2'
+            return 'n0'
+        return 'n1'
+
+    blk(1, 1, 0x8A, 6, metal)
+    blk(1, 8, 0x8A, 0x1C, time)
+    blk(1, 0x25, 0x8A, 0x12, strip('n1'))
+    blk(1, 0x51, 0x8A, 0x12, strip('n2', 'b2'))
+    blk(1, 0x38, 0x8A, 0x18, metal)
+    for i, (face, light, dark) in enumerate((('org_d', 'org', 'black'), ('org', 'org_l', 'org_d'),
+                                             ('org_l', 'yel', 'org'))):
+        def button(u, v, W, H, face=face, light=light, dark=dark):
+            if u in (0, W - 1) or v in (0, H - 1):
+                return 'n0'
+            if v == 1 or u == 1:
+                return light
+            if v == H - 2 or u == W - 2:
+                return dark
+            return face
+        blk(0x8C, 1 + i * 0x13, 0x79, 0x12, button)
+    for j, face in enumerate(('p1', 'pm', 'b3', None)):
+        def flag(u, v, W, H, face=face):
+            if u in (0, W - 1) or v in (0, H - 1):
+                return 'brn'
+            if face:
+                return face
+            d = ((u - 3) ** 2 + (v - 3) ** 2) ** 0.5
+            if d > 3.2:
+                return 'p1'
+            if d > 2.2 or abs(u - (6 - v)) < 0.8:
+                return 'wht'
+            return 'p1'
+        blk(0x106, 1 + j * 0xF, 0xE, 0xE, flag)
+    return a
+
+
 def build_all(folder):
     folder = Path(folder)
     files = {
@@ -841,6 +956,7 @@ def build_all(folder):
         'menu2.pcx': menu(False),
         'Cursor.pcx': cursors(),
         'Icons.pcx': icons_pcx(),
+        'multi.pcx': multi(),
         'newicons.pcx': citizen_sheets()[0],
         'aliencit.pcx': citizen_sheets()[1],
     }

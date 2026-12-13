@@ -71,6 +71,7 @@
 #include "ui/popup.h"
 #include "ui/screenwin.h"
 #include "ui/tutwin.h"
+#include "ui/maptopdown.h"
 #include "ui/vehdraw.h"
 #include "ui/voxel.h"
 
@@ -1012,7 +1013,21 @@ void DesignWinState::draw_component(Buffer* c, int32_t kind) {
         break;
     }
     }
-    if (parts) {
+    if (MapTopdown_ui()) {
+        // The component's pixel picture (MapTopdown_draw_part), under the label.
+        static const int32_t kPart[6] = {0, 1, 2, 3, 4, 4};
+        const int32_t id = kind == 0   ? chassis
+                           : kind == 1 ? weapon
+                           : kind == 2 ? armor
+                           : kind == 3 ? reactor
+                                       : slot[kind - 4];
+        const int32_t sz = 64;
+        Buffer_set_clip(c, &in);
+        MapTopdown_draw_part(c, kPart[kind], id, faction, (in.left + in.right - sz) / 2, (in.top + in.bottom - sz) / 2 + 6,
+                             sz);
+        UiRect all{0, 0, c->width, c->height};
+        Buffer_set_clip(c, &all);
+    } else if (parts) {
         Buffer_set_clip(c, &in);
         render_model(c, (in.left + in.right) / 2, (in.top + in.bottom) / 2 + 6, kind == 3 ? chassis : chassis,
                      kind == 1 || kind == 0 ? weapon : 0, kind == 2 ? armor : 0, kind == 3 ? reactor : 0, 0, 0.5233f,
@@ -1031,7 +1046,16 @@ void DesignWinState::draw_vehicle(Buffer* c) {
     Buffer_set_clip(c, &v);
     UNIT& scratch = U(63);
     bool model = U(unit).icon_offset < 0 || !same_as_unit(unit);
-    if (model && (Weapon[weapon].icon < 0 || chassis != 0)) {
+    if (MapTopdown_ui()) {
+        // The design as the map draws it (MapTopdown_draw_design), eight times the art's size.
+        scratch.chassis_id = (uint8_t)chassis;
+        scratch.weapon_id = (uint8_t)weapon;
+        scratch.armor_id = (uint8_t)armor;
+        scratch.reactor_id = (uint8_t)reactor;
+        scratch.ability_flags = abil;
+        const int32_t sz = MapTopdown_ui_size() * 4;
+        MapTopdown_draw_design(c, 63, faction, (v.left + v.right - sz) / 2, (v.top + v.bottom - sz) / 2, sz);
+    } else if (model && (Weapon[weapon].icon < 0 || chassis != 0)) {
         render_model(c, (v.left + v.right) / 2, (v.top + v.bottom) / 2, chassis, weapon, armor, reactor, abil, angle,
                      0.14f, 0x1F);
         angle = (float)((double)angle + 0.05);
@@ -1239,10 +1263,14 @@ void DesignWinState::draw_stack(Buffer* c) {
             Buffer_wrap_cent_4(c, t.c_str(), in.left, in.top + 10, in.right - in.left);
         } else {
             int32_t veh = veh_fake(u, faction);
-            veh_draw(c, veh, b.left + 0xF, area.top + 0xC, -10, 0x1048, 0);
+            if (MapTopdown_ui()) MapTopdown_draw_design(c, u, faction, (b.left + b.right - MapTopdown_ui_size()) / 2,
+                                                        in.top + 2, MapTopdown_ui_size());
+            else veh_draw(c, veh, b.left + 0xF, area.top + 0xC, -10, 0x1048, 0);
             if (U(u).obsolete_factions & (1u << faction)) t = label_get(912);
             else t = U(u).name;
-            Buffer_write_l_4(c, t.c_str(), &in, (int32_t)t.size());
+            // (The top-down style's picture fills the box: the name, cut short there, is left to
+            // the window's title.)
+            if (!MapTopdown_ui()) Buffer_write_l_4(c, t.c_str(), &in, (int32_t)t.size());
             char stats[256];
             stats[0] = 0;
             say_stats_short(stats, Vehs[veh].unit_id);

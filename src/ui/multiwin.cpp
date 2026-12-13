@@ -320,9 +320,10 @@ void MultiWinState::redraw() {
     put(c, &g_art.row, y);
     std::string v = sw_label(0x80C) + ":  " + std::to_string(council_votes(CurrentPlayerFaction));
     Buffer_set_text_color(c, 0xFF, -1, 1, 1);
-    if (!(MFactions[CurrentPlayerFaction].rule_flags & 0x80)) {
+    const bool votes = !(MFactions[CurrentPlayerFaction].rule_flags & 0x80);
+    const int32_t votes_y = y;
+    if (votes) {
         texts.push_back(v);
-        Buffer_write_cent_l_5(c, v.c_str(), 0, y + 10, 0x8A, (int32_t)v.size());
         y += row_h;
     }
     if (MultiplayerActive) {  // the chat button's row
@@ -330,6 +331,16 @@ void MultiWinState::redraw() {
         y += bottom_h;
     }
     put(c, &g_art.bottom, y);
+    if (votes) {
+        // Under the Council button (which covers the row's top: the original's baseline at
+        // y + 10 suits only its small font), over the bottom art; centred in the row otherwise.
+        const int32_t bh = art_h(g_art.button[0], 0x12), lh = Buffer_text_line_height(c);
+        int32_t ty = votes_y + std::max(0, (row_h - lh) / 2);
+        if (!MultiplayerActive) ty = std::max(ty, c->height - (bottom_h + bh) / 2 - row_h + bh + 1);
+        Buffer_set_font(c, f_text, nullptr, nullptr, nullptr);
+        Buffer_set_text_color(c, 0xFF, -1, 1, 1);
+        Buffer_write_cent_l_5(c, v.c_str(), 0, std::min(ty, c->height - lh), 0x8A, (int32_t)v.size());
+    }
     if (rows.empty()) {
         // NO CONTACTS on the first row (find_font(12, bold)).
         std::string t = sw_label(0x9D0);

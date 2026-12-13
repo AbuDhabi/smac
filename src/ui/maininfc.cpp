@@ -846,7 +846,11 @@ void maininfc_set_date() {
     int32_t x = d.left + 3, y = main_interface().date.top + 3;
     char year[64] = "";
     say_year(year);
-    write(c, std::string(label_get(0)) + " " + year, x, y);
+    // The long form ("Mission Year 2161") when it fits the box, else the base window's "M.Y.".
+    std::string date = std::string(label_get(0)) + " " + year;
+    if (Font_width_2(f, date.c_str(), (int32_t)date.size()) > d.right - d.left - 6)
+        date = std::string(label_get(0xB68 / 4)) + " " + year;
+    write(c, date, x, y);
     int32_t lhh = Buffer_text_line_height(c);
     const Faction& fa = Factions[CurrentPlayerFaction];
     write(c, std::string(label_get(0x24)) + ": " + num(fa.energy_credits - fa.hurry_cost_total), x, y + lhh);

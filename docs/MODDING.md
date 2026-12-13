@@ -257,7 +257,7 @@ An unknown value warns and falls back to `game`.
 | 34–36 | nutrient, mineral, energy bonus | |
 | 37, 38, 39 | supply pod, monolith, special resource marker | |
 | 40, 41, 42 | river, road, mag tube centre | drawn when the tile links to no neighbour |
-| 43–47 | unused | |
+| 43–47 | armour: light, medium, heavy, psi, pulse / resonance | a 5×6 badge at the top left; the large picture at columns 5–14, rows 2–13 |
 | 48–51 | shore toward screen up, right, down, left | on an ocean tile with land across that edge |
 | 52–55 | shore corner up-right, down-right, down-left, up-left | land only across that corner |
 | 56–59 | unused | (corners are rounded in code, see below) |
@@ -265,13 +265,15 @@ An unknown value warns and falls back to `game`.
 | 64–71 | river toward screen N, NE, E, SE, S, SW, W, NW | from the centre to that neighbour |
 | 72–79 | road, same order | |
 | 80–87 | mag tube, same order | |
-| 88–95 | unused | |
+| 88–95 | weapons: gun, cannon, laser, heavy beam, missiles, psi, resonance, warhead | an 8×4 strip pointing left at columns 0–7 and right at 8–15 of rows 0–3; the large picture in rows 6–13 |
 | 96–104 | units by chassis (infantry, speeder, hovertank, foil, cruiser, needlejet, copter, gravship, missile) | |
 | 105–118 | former, colony pod, probe team, supply crawler, transport, sea former, artifact, mind worms, isle of the deep, locusts, sealurk, spore launcher, fungal tower, battle ogre | by unit or role, before the chassis |
-| 119–127 | unused | |
+| 119–122 | reactors: fission, fusion, quantum, singularity | the design workshop only |
+| 123–127 | abilities 0–4 (`ABL_ID_*` order) | a 5×5 badge at the top left |
 | 128–130 | land base, population < 4, < 8, larger | |
 | 131–133 | sea base, same sizes | |
-| 134–159 | unused | |
+| 134–157 | abilities 5–28 | as 123–127 |
+| 158–159 | unused | |
 | 160–198 | font: `0`–`9`, `A`–`Z`, `-`, `*`, `/` | 3×5 art pixels at each cell's top-left |
 
 Where two kinds of land ground meet, each tile dithers its neighbour's ground into its first two
@@ -282,8 +284,12 @@ with a surf line along the arc; the shore cell of the water tile stops short of 
 Draw order for one tile: ground, land edge dither, coast edges and corners, relief, river, forest, improvements,
 sensor, roads and tubes, resources (pod, monolith, bonus), territory border, fog edges, and a dark
 dither when the viewer does not see the tile this turn. Bases and units are drawn after all tiles,
-then the cursor. A unit gets a faction-coloured flag, its order letter (own units only) and a health
-bar; a base gets its population in a box. Text and flags are left out below 24-pixel squares.
+then the cursor. A unit is drawn from its design: the role sprite for the special units (former,
+colony pod, native life...), else its chassis with the weapon strip at the chassis' mount point,
+the armour badge at the bottom right and up to two ability badges at the bottom left (squares of
+24 pixels and more). It gets a faction-coloured flag with its order letter (own units only),
+and a vertical health bar left of the flag; a base gets its population in a box, in black or white
+as contrasts with the faction's colour. Text and flags are left out below 24-pixel squares.
 The unit waiting for orders blinks: it is left out in every other phase of the game's 150 ms blink
 timer, so its tile shows through. In view mode the cursor tile gets a blinking white frame.
 
@@ -333,7 +339,8 @@ interface's pixel size (the art at 2x, `MapTopdown_ui_size()`):
   as the map's unit sprites; facility and project pictures there are drawn at half resolution and
   doubled.
 
-The design workshop preview keeps the isometric renderer.
+The design workshop draws the design, its prototypes and each component box (the module's large
+picture) the same way.
 
 Integration points, all dispatching on `MapTopdown_active(win)`:
 

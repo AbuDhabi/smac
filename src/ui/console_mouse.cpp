@@ -61,6 +61,33 @@ Cursor g_cursors[12];
 bool g_cursors_loaded = false;
 int32_t g_cursor = -1;  // shown cursor (-1: the system arrow)
 int32_t g_mouse_x = -1, g_mouse_y = -1;
+int32_t g_system_shown = -2;  // the cursor handed to the system (-1 its arrow; -2 none yet)
+bool g_system_cursor = false;  // the system draws the cursor (else console_draw_cursor does)
+
+// Hands the cursor to the system's mouse pointer: CURSOR.PCX sprite g_cursor, or, for the plain
+// pointer, sprite 0 when the art has one there (the game's file leaves cell 0 empty: the system
+// arrow). The game then never draws a second cursor over the system's.
+void apply_cursor() {
+    const int32_t idx = g_cursor >= 0 ? g_cursor : (g_cursors[0].sprite.width ? 0 : -1);
+    if (idx == g_system_shown) return;
+    g_system_shown = idx;
+    if (idx < 0) {
+        g_system_cursor = platform::set_cursor_image(nullptr, 0, 0, 0, 0);
+        return;
+    }
+    const Cursor& c = g_cursors[idx];
+    const Sprite& s = c.sprite;
+    std::vector<uint32_t> rgba(0x20 * 0x20, 0);
+    for (int32_t y = 0; y < s.height; y++)
+        for (int32_t x = 0; x < s.width; x++) {
+            const uint8_t p = s.pixels[(size_t)y * s.stride + x];
+            const int32_t dx = x + s.x_offset, dy = y + s.y_offset;
+            if (p == (s.key & 0xFF) || dx >= 0x20 || dy >= 0x20) continue;
+            const uint8_t px[4] = {GamePalette.rgb[p][0], GamePalette.rgb[p][1], GamePalette.rgb[p][2], 0xFF};
+            std::memcpy(&rgba[(size_t)dy * 0x20 + dx], px, 4);
+        }
+    g_system_cursor = platform::set_cursor_image(rgba.data(), 0x20, 0x20, c.hot_x, c.hot_y);
+}
 
 void load_cursors() {
     if (g_cursors_loaded) return;
@@ -101,6 +128,7 @@ bool key_held(int32_t vk) { return (ui_key_state(vk) & 0x8000) != 0; }
 void ui_set_map_cursor(int32_t index) {
     load_cursors();
     g_cursor = index;
+    apply_cursor();
     ui_invalidate();
 }
 
@@ -110,6 +138,9 @@ void ui_mouse_pos(int32_t* x, int32_t* y) {
 }
 
 void console_draw_cursor(Buffer* screen) {
+    load_cursors();
+    apply_cursor();
+    if (g_system_cursor) return;
     if (g_cursor < 0 || g_cursor >= 12 || g_mouse_x < 0) return;
     Cursor& c = g_cursors[g_cursor];
     UiRect clip = {0, 0, screen->width, screen->height};

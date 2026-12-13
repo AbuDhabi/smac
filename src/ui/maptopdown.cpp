@@ -76,6 +76,10 @@ enum Cell : int32_t {
     kSporeLauncher = 116,
     kFungalTower = 117,
     kOgre = 118,
+    kArmorBadge = 43,   // 43..47: light, medium, heavy, psi, pulse / resonance armour
+    kWeaponPart = 88,   // 88..95: gun, cannon, laser, heavy beam, missiles, psi, resonance, warhead
+    kReactor = 119,     // 119..122: fission, fusion, quantum, singularity
+    kAbility = 123,     // 123..127, then 134..157: the 29 abilities in ABL_ID order
     kBase = 128,     // 128..130 by population; 131..133 sea bases
     kGlyph = 160,    // 160..169 '0'..'9', 170..195 'A'..'Z', 196 '-', 197 '*', 198 '/'
     kCellCount = 199,
@@ -231,6 +235,14 @@ void dither_dark(Buffer* dest, int32_t tx, int32_t ty, int32_t s) {
         for (int32_t x = l; x < r; x++)
             if ((((x - tx) * cw / s + ay) & 1) == 0) dst[x] = ShadowTable[dst[x]];
     }
+}
+
+// Black or white, whichever contrasts more with faction f's flag fill.
+int32_t contrast_ink(int32_t f) {
+    const uint8_t* c = GamePalette.rgb[FactionColorFill[f & 7] & 0xFF];
+    const bool light = c[0] * 3 + c[1] * 6 + c[2] > 1300;
+    return light ? Palette_get_nearest_palette_index(&GamePalette, 0, 0, 0, 1)
+                 : Palette_get_nearest_palette_index(&GamePalette, 255, 255, 255, 1);
 }
 
 // Text in the sheet's pixel font at art position (ax, ay) (in colour `ink` when set); returns the
@@ -658,50 +670,161 @@ int32_t draw_tile(Buffer* dest, uint8_t* win, int32_t f, int32_t zoom, int32_t s
     return 1;
 }
 
+// ---- unit designs: the chassis or role sprite and its module overlays ---------------------------
+
+int32_t ability_cell(int32_t id) { return id < 5 ? kAbility + id : 134 + (id - 5); }
+
+// The overlay cell of a weapon (-1: none drawn: the non-combat modules have their own sprites).
+int32_t weapon_cell(int32_t w) {
+    if (w < 0 || w >= 26) return -1;
+    const CWeapon& wp = Weapon[w];
+    if (w == WPN_PSI_ATTACK || wp.offense_value < 0) return kWeaponPart + 5;
+    if (w == WPN_RESONANCE_LASER || w == WPN_RESONANCE_BOLT) return kWeaponPart + 6;
+    if (w == WPN_CONVENTIONAL_PAYLOAD || w == WPN_TECTONIC_PAYLOAD || w == WPN_FUNGAL_PAYLOAD ||
+        w == WPN_PLANET_BUSTER)
+        return kWeaponPart + 7;
+    switch (wp.mode) {
+    case WMODE_PROJECTILE: return kWeaponPart + (wp.offense_value >= 4 ? 1 : 0);
+    case WMODE_ENERGY: return kWeaponPart + (wp.offense_value >= 8 ? 3 : 2);
+    case WMODE_MISSILE: return kWeaponPart + 4;
+    default: return -1;
+    }
+}
+
+// The armour badge cell (-1: unarmoured).
+int32_t armor_cell(int32_t a) {
+    if (a < 0 || a >= 14) return -1;
+    if (a >= ARM_PULSE_3_ARMOR) return kArmorBadge + 4;
+    const int32_t d = Armor[a].defense_value;
+    if (d < 0 || a == ARM_PSI_DEFENSE) return kArmorBadge + 3;
+    return d >= 6 ? kArmorBadge + 2 : d >= 4 ? kArmorBadge + 1 : d >= 2 ? kArmorBadge : -1;
+}
+
+// Where a chassis holds its weapon: the art position of the 8 x 4 weapon strip, and whether the
+// muzzle points right.
+struct Mount {
+    int8_t x, y;
+    bool right;
+};
+constexpr Mount kMount[9] = {{8, 7, true},  {8, 3, true}, {2, 3, false}, {2, 4, false}, {1, 4, false},
+                             {1, 9, false}, {8, 8, true}, {8, 3, true},  {8, 6, true}};
+
+// The sprite of a unit design: by unit or role for the special units, else by chassis; `chassis`
+// is true when the sprite is a chassis one (the modules are drawn over it).
+int32_t design_cell(int32_t unit_id, bool* chassis) {
+    const UNIT& u = Units[unit_id];
+    const int32_t triad = Chassis[u.chassis_id].triad;
+    int32_t cell = kUnit + std::min<int32_t>(u.chassis_id, 8);
+    *chassis = false;
+    switch (unit_id) {
+    case BSC_MIND_WORMS: return kMindWorms;
+    case BSC_ISLE_OF_THE_DEEP: return kIsle;
+    case BSC_LOCUSTS_OF_CHIRON: return kLocusts;
+    case BSC_SEALURK: return kSealurk;
+    case BSC_SPORE_LAUNCHER: return kSporeLauncher;
+    case BSC_FUNGAL_TOWER: return kFungalTower;
+    case BSC_BATTLE_OGRE_MK1:
+    case BSC_BATTLE_OGRE_MK2:
+    case BSC_BATTLE_OGRE_MK3: return kOgre;
+    default: break;
+    }
+    switch (u.weapon_id) {
+    case WPN_COLONY_MODULE: return triad == TRIAD_SEA ? kTransport : kColonyPod;
+    case WPN_TERRAFORMING_UNIT: return triad == TRIAD_SEA ? kSeaFormer : kFormer;
+    case WPN_PROBE_TEAM:
+        if (triad == TRIAD_LAND) return kProbe;
+        break;
+    case WPN_SUPPLY_TRANSPORT:
+        if (triad == TRIAD_LAND) return kCrawler;
+        break;
+    case WPN_TROOP_TRANSPORT:
+        if (triad == TRIAD_SEA) return kTransport;
+        break;
+    case WPN_ALIEN_ARTIFACT: return kArtifact;
+    default: break;
+    }
+    *chassis = true;
+    return cell;
+}
+
+// A unit design on a square of size s: its sprite (faction f's colours), the weapon at the chassis'
+// mount, the armour badge at the bottom right and up to two ability badges at the bottom left.
+void draw_design(Buffer* dest, int32_t unit_id, int32_t f, int32_t px, int32_t py, int32_t s) {
+    if (!g_ready || unit_id < 0) return;
+    match_palette();
+    const UNIT& u = Units[unit_id];
+    bool chassis = false;
+    const int32_t cell = design_cell(unit_id, &chassis);
+    blit(dest, cell, px, py, s, f);
+    if (cell >= kMindWorms && cell <= kOgre && cell != kArtifact) return;  // native life: no modules
+    if (chassis) {
+        const int32_t w = weapon_cell(u.weapon_id);
+        const Mount& m = kMount[std::min<int32_t>(u.chassis_id, 8)];
+        if (w >= 0) blit(dest, w, px, py, s, f, m.right ? 8 : 0, 0, 8, 4, m.x, m.y);
+    }
+    const int32_t a = armor_cell(u.armor_id);
+    if (a >= 0) blit(dest, a, px, py, s, f, 0, 0, 5, 6, 11, 10);
+    if (s < 24) return;
+    int32_t shown = 0;
+    for (int32_t id = 0; id < 29 && shown < 2; id++)
+        if (u.ability_flags & (1u << id)) blit(dest, ability_cell(id), px, py, s, f, 0, 0, 5, 5, 5 * shown++, 11);
+}
+
+// A module's large picture centred on a square of size s (MapTopdown_draw_part).
+void draw_part(Buffer* dest, int32_t kind, int32_t id, int32_t f, int32_t px, int32_t py, int32_t s) {
+    if (!g_ready) return;
+    match_palette();
+    const int32_t k = std::max(1, s / 16);
+    auto region = [&](int32_t cell, int32_t ax, int32_t ay, int32_t aw, int32_t ah, int32_t scale) {
+        if (cell < 0) return;
+        const int32_t kk = std::max(1, k * scale);
+        const int32_t tx = px + (s - aw * kk) / 2 - ax * kk, ty = py + (s - ah * kk) / 2 - ay * kk;
+        blit(dest, cell, tx, ty, kk * 16, f, ax, ay, aw, ah, ax, ay);
+    };
+    switch (kind) {
+    case 0: region(kUnit + std::min<int32_t>(id, 8), 0, 0, 16, 16, 1); break;
+    case 1: {
+        if (weapon_cell(id) >= 0) {
+            region(weapon_cell(id), 0, 6, 16, 8, 1);
+            break;
+        }
+        // A non-combat module: the sprite of the units that carry it.
+        int32_t cell = -1;
+        switch (id) {
+        case WPN_COLONY_MODULE: cell = kColonyPod; break;
+        case WPN_TERRAFORMING_UNIT: cell = kFormer; break;
+        case WPN_TROOP_TRANSPORT: cell = kTransport; break;
+        case WPN_SUPPLY_TRANSPORT: cell = kCrawler; break;
+        case WPN_PROBE_TEAM: cell = kProbe; break;
+        case WPN_ALIEN_ARTIFACT: cell = kArtifact; break;
+        default: break;
+        }
+        region(cell, 0, 0, 16, 16, 1);
+        break;
+    }
+    case 2: region(armor_cell(id), 5, 2, 10, 12, 1); break;
+    case 3: region(id >= 1 && id <= 4 ? kReactor + id - 1 : -1, 0, 0, 16, 16, 1); break;
+    case 4: region(id >= 0 && id < 29 ? ability_cell(id) : -1, 0, 0, 5, 5, 2); break;
+    default: break;
+    }
+}
+
 void draw_unit(Buffer* dest, int32_t v, int32_t px, int32_t py, int32_t s, bool flag = true) {
     if (!g_ready || v < 0) return;
     match_palette();
     const VEH& veh = Vehs[v];
     const UNIT& u = Units[veh.unit_id];
-    const int32_t triad = Chassis[u.chassis_id].triad;
-    int32_t cell = kUnit + std::min<int32_t>(u.chassis_id, 8);
-    switch (veh.unit_id) {
-    case BSC_MIND_WORMS: cell = kMindWorms; break;
-    case BSC_ISLE_OF_THE_DEEP: cell = kIsle; break;
-    case BSC_LOCUSTS_OF_CHIRON: cell = kLocusts; break;
-    case BSC_SEALURK: cell = kSealurk; break;
-    case BSC_SPORE_LAUNCHER: cell = kSporeLauncher; break;
-    case BSC_FUNGAL_TOWER: cell = kFungalTower; break;
-    case BSC_BATTLE_OGRE_MK1:
-    case BSC_BATTLE_OGRE_MK2:
-    case BSC_BATTLE_OGRE_MK3: cell = kOgre; break;
-    default:
-        switch (u.weapon_id) {
-        case WPN_COLONY_MODULE: cell = triad == TRIAD_SEA ? kTransport : kColonyPod; break;
-        case WPN_TERRAFORMING_UNIT: cell = triad == TRIAD_SEA ? kSeaFormer : kFormer; break;
-        case WPN_PROBE_TEAM:
-            if (triad == TRIAD_LAND) cell = kProbe;
-            break;
-        case WPN_SUPPLY_TRANSPORT:
-            if (triad == TRIAD_LAND) cell = kCrawler;
-            break;
-        case WPN_TROOP_TRANSPORT:
-            if (triad == TRIAD_SEA) cell = kTransport;
-            break;
-        case WPN_ALIEN_ARTIFACT: cell = kArtifact; break;
-        default: break;
-        }
-    }
     const int32_t f = veh.faction_id & 7;
-    blit(dest, cell, px, py, s, f);
+    draw_design(dest, veh.unit_id, f, px, py, s);
     if (!flag) return;
 
     // The flag: faction colours, the order letter, a second flag edge for a stack and the health bar.
+    // Column 0 is the health bar's; the flag is 7 x 9 from column 1, its 3 x 5 letter centred a
+    // pixel clear of the frame on every side.
     const bool stack = veh.next_veh_id_stack >= 0 || veh.prev_veh_id_stack >= 0;
-    if (stack) art_rect(dest, px, py, s, 1, 1, 7, 9, FactionColorShadow[f]);
-    // 7 x 9: the 3 x 5 letter sits centred, a pixel clear of the frame on every side.
-    art_rect(dest, px, py, s, 0, 0, 7, 9, FactionColorFrame[f]);
-    art_rect(dest, px, py, s, 1, 1, 5, 7, FactionColorFill[f]);
+    if (stack) art_rect(dest, px, py, s, 2, 1, 7, 9, FactionColorShadow[f]);
+    art_rect(dest, px, py, s, 1, 0, 7, 9, FactionColorFrame[f]);
+    art_rect(dest, px, py, s, 2, 1, 5, 7, FactionColorFill[f]);
     char letter[2] = {0, 0};
     if (f == CurrentPlayerFaction || (GameState & STATE_OMNISCIENT_VIEW)) {
         int32_t order = std::max(0, std::min<int32_t>(0x1D, (int8_t)veh.order));
@@ -710,15 +833,15 @@ void draw_unit(Buffer* dest, int32_t v, int32_t px, int32_t py, int32_t s, bool 
         if (veh.state & 0x4000) letter[0] = '/';
         if (veh.state & 0x200) letter[0] = veh.order_auto_type == 0xB ? '*' : 'A';
     }
-    if (letter[0] && letter[0] != ' ' && s >= 24) glyphs(dest, letter, px, py, s, 2, 2);
+    if (letter[0] && letter[0] != ' ' && s >= 24) glyphs(dest, letter, px, py, s, 3, 2, false, contrast_ink(f));
     int32_t max_hp = u.plan == PLAN_ARTIFACT ? 1 : std::max(1, std::min<int32_t>(100, u.reactor_id)) * 10;
     int32_t hp = std::max(0, max_hp - (int32_t)veh.damage_taken);
     if (hp < max_hp) {
         int32_t color = hp * 3 < max_hp ? 0xF9 : hp * 3 < max_hp * 2 ? 0xFB : 0xFA;
-        // A vertical bar right of the flag (past the stack edge), filled from the bottom.
-        const int32_t bx = stack ? 8 : 7, fill = std::max(1, hp * 9 / max_hp);
-        art_rect(dest, px, py, s, bx, 0, 1, 9, 0);
-        art_rect(dest, px, py, s, bx, 9 - fill, 1, fill, color);
+        // A vertical bar left of the flag, filled from the bottom.
+        const int32_t fill = std::max(1, hp * 9 / max_hp);
+        art_rect(dest, px, py, s, 0, 0, 1, 9, 0);
+        art_rect(dest, px, py, s, 0, 9 - fill, 1, fill, color);
     }
 }
 
@@ -734,10 +857,11 @@ void draw_base_marker(Buffer* dest, int32_t b, int32_t px, int32_t py, int32_t s
     // The population in a box in the faction's colours, as the isometric base marker.
     char text[8];
     std::snprintf(text, sizeof(text), "%d", std::max(0, pop));
+    // The digits sit a pixel clear of the frame, in black or white, whichever stands out more.
     int32_t w = glyphs(dest, text, px, py, s, 0, 0, true);
-    art_rect(dest, px, py, s, 0, 0, w + 2, 7, FactionColorFrame[f]);
-    art_rect(dest, px, py, s, 1, 1, w, 5, FactionColorFill[f]);
-    glyphs(dest, text, px, py, s, 1, 1);
+    art_rect(dest, px, py, s, 0, 0, w + 4, 9, FactionColorFrame[f]);
+    art_rect(dest, px, py, s, 1, 1, w + 2, 7, FactionColorFill[f]);
+    glyphs(dest, text, px, py, s, 2, 2, false, contrast_ink(f));
 }
 
 // ---- the overview map (one block of k x k pixels per tile) ----------------------------------------
@@ -828,6 +952,14 @@ void MapTopdown_draw_tile(Buffer* dest, int32_t f, int32_t x, int32_t y, int32_t
 
 void MapTopdown_draw_unit(Buffer* dest, int32_t veh_id, int32_t px, int32_t py, int32_t s, bool flag) {
     draw_unit(dest, veh_id, px, py, s, flag);
+}
+
+void MapTopdown_draw_design(Buffer* dest, int32_t unit_id, int32_t faction, int32_t px, int32_t py, int32_t s) {
+    draw_design(dest, unit_id, faction & 7, px, py, s);
+}
+
+void MapTopdown_draw_part(Buffer* dest, int32_t kind, int32_t id, int32_t faction, int32_t px, int32_t py, int32_t s) {
+    draw_part(dest, kind, id, faction & 7, px, py, s);
 }
 
 void MapTopdown_draw_base_marker(Buffer* dest, int32_t base_id, int32_t px, int32_t py, int32_t s) {

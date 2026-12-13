@@ -32,6 +32,10 @@ bool video_init(const char* title, int32_t width, int32_t height, bool hidden);
 bool video_init_display(const char* title, const display::Settings& settings, int32_t* width, int32_t* height,
                         void (*on_fullscreen)(bool fullscreen));
 void video_shutdown();
+// The mouse cursor: an RGBA image (w x h, row-major, alpha 0 transparent) with its hot spot, drawn
+// by the system at the window's scale; nullptr restores the system arrow. False when there is no
+// window to show it in (the caller then draws the cursor itself).
+bool set_cursor_image(const uint32_t* rgba, int32_t w, int32_t h, int32_t hot_x, int32_t hot_y);
 // Shows an 8-bit frame (top-down rows of `pitch` bytes) through `palette` (256 entries).
 void video_present(const uint8_t* pixels, int32_t pitch, int32_t width, int32_t height, const Rgb* palette);
 // Writes an 8-bit frame as a 24-bit BMP. Returns false on error.

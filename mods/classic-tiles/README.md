@@ -15,7 +15,10 @@ read or copied.
   `interface.pcx`, `iface_up*_A.pcx`, `iface_down*_A.pcx`, `menu.pcx`, `menu2.pcx`. They replace
   the game files of the same names and sizes.
 - `Cursor.pcx`: the mouse cursors (go-to arrow, rally point, targets...) as chunky pixel art, drawn
-  by `ui.py` on the game's hot spots.
+  by `ui.py` on the game's hot spots. Cell 0, empty in the game's file, holds the plain pointer:
+  with art there the game hands its own cursors to the system's mouse pointer instead of the
+  system arrow.
+- `multi.pcx`: the commlink panel's strips, Council button and chat flags.
 - `Icons.pcx`: the scroll bar buttons and thumbs; the rest of the sheet is kept.
 - `newicons.pcx`, `aliencit.pcx`: simple pixel portraits of the citizens and specialists (human and
   alien), drawn by `ui.py` on the sheets' even pixel grid; the rest of the sheets is kept.

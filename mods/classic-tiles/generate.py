@@ -594,7 +594,7 @@ def unit(index, rows):
     put(index, c)
 
 
-unit(96, [  # infantry: a trooper with a rifle
+unit(96, [  # infantry: a trooper (the weapon is a module overlay)
     "                ",
     "                ",
     "          RRR   ",
@@ -602,9 +602,9 @@ unit(96, [  # infantry: a trooper with a rifle
     "         RssskR ",
     "         Rsss   ",
     "        RRFFFR  ",
-    "       RFFFFFFRk",
-    "       RsFFFFsk ",
-    "        RFFFFk  ",
+    "       RFFFFFFR ",
+    "       RsFFFFsR ",
+    "        RFFFFR  ",
     "        RGGGGR  ",
     "        RGRRGR  ",
     "        RGR RGR ",
@@ -636,7 +636,7 @@ unit(98, [  # hovertank
     "                ",
     "                ",
     "          RRR   ",
-    "   kkkkkkRFFFR  ",
+    "         RFFFR  ",
     "         RFFFFR ",
     "     RRRRRRRRRRR",
     "    RFFFFFFFFFFFR",
@@ -673,7 +673,7 @@ unit(100, [  # cruiser: a gunship with a bridge
     "           k    ",
     "          RRR   ",
     "         RFFFR  ",
-    "   kkkkRRRFcFR  ",
+    "       RRRFcFR  ",
     "       RFFFFFFR ",
     " RRRRRRRRRRRRRRR",
     " RFFFFFFFFFFFFFR",
@@ -1013,6 +1013,89 @@ unit(118, [  # battle ogre
 for i in list(range(119, 128)):
     put(i, Cell(T))
 
+
+# ---- unit modules -------------------------------------------------------------------------------
+# Drawn over a unit's chassis by maptopdown.cpp from its design (MODDING.md 5.1): the weapon at the
+# chassis' mount point, an armour badge at the bottom right, up to two ability badges at the bottom
+# left. Each cell also holds the large picture the design workshop shows.
+
+def badge(c, x0, y0, rows, key):
+    for v, row in enumerate(rows):
+        for u, ch in enumerate(row):
+            if ch not in ' .':
+                c.set(x0 + u, y0 + v, key[ch])
+
+
+def magnify(c, x0, y0, rows, key, k=2):
+    for v, row in enumerate(rows):
+        for u, ch in enumerate(row):
+            if ch not in ' .':
+                for dy in range(k):
+                    for dx in range(k):
+                        c.set(x0 + u * k + dx, y0 + v * k + dy, key[ch])
+
+
+# Weapons, pointing right (muzzle at the right): rows 0-3, cols 8-15; mirrored at cols 0-7 for
+# chassis that face left; the large picture (twice the size) in rows 6-13.
+WEAPONS = {
+    88: ["        ", "kGGggggk", "kGk     ", "        "],  # gun (light projectile)
+    89: ["        ", "kGGggggg", "kGGGGGGk", "        "],  # cannon (heavy projectile)
+    90: ["        ", "kMMmmmro", "        ", "        "],  # laser
+    91: ["    kk  ", "kMMMccwc", "kMMMccwc", "    kk  "],  # heavy beam
+    92: ["kMmmmrw ", "kMMMMMk ", "kMmmmrw ", "        "],  # missile launcher
+    93: ["  kuuk  ", "  uqqu  ", "  uqqu  ", "  kuuk  "],  # psi
+    94: ["        ", "kMMuquqk", "  u u u ", "        "],  # resonance
+    95: ["        ", "  kykykr", "  kykykr", "        "],  # warhead (missile payloads)
+}
+for index, rows in WEAPONS.items():
+    c = Cell(T, 300 + index)
+    badge(c, 8, 0, rows, UKEY)
+    badge(c, 0, 0, [r[::-1] for r in rows], UKEY)
+    magnify(c, 0, 6, rows, UKEY)
+    put(index, c)
+
+# Armour: a 5 x 6 shield, rows 0-5 cols 0-4; large (twice the size) at cols 5-14, rows 2-13.
+SHIELD = ["kkkkk", "kxXxk", "kxXxk", "kxXxk", " kxk ", "  k  "]
+for index, (light, dark) in {43: ('grey_l', 'grey'), 44: ('cyan', 'cyan_d'), 45: ('yellow', 'orange'),
+                             46: ('fung_l', 'purple'), 47: ('cyan', 'purple')}.items():
+    c = Cell(T, 300 + index)
+    key = {'k': 'black', 'x': light, 'X': dark}
+    badge(c, 0, 0, SHIELD, key)
+    magnify(c, 5, 2, SHIELD, key)
+    put(index, c)
+
+# Reactors (the workshop only): a core and an orbit.
+for i, (core, ring) in enumerate((('leaf_l', 'grey_l'), ('glow', 'yellow'), ('cyan', 'white'),
+                                  ('purple', 'fung_l'))):
+    c = Cell(T, 310 + i)
+    for y in range(CELL):
+        for x in range(CELL):
+            dx, dy = x - 7.5, y - 7.5
+            e = (dx / 7) ** 2 + (dy / 3.2) ** 2
+            if 0.75 <= e <= 1.15:
+                c.set(x, y, ring)
+            if dx * dx + dy * dy <= 7:
+                c.set(x, y, core if dx * dx + dy * dy > 2 else 'white')
+    c.outline('black')
+    put(119 + i, c)
+
+# Abilities (ABL_ID order): a 3 x 3 glyph on a black 5 x 5 badge, at the cell's top left.
+ABILITIES = [
+    ('y', "yyy .y. .y."), ('c', "c.. cc. ccc"), ('g', ".g. ggg g.g"), ('a', "... a.a .a."),
+    ('w', "www w.w .w."), ('r', ".r. rrr r.r"), ('a', "aaa a.a aaa"), ('m', "... mmm m.m"),
+    ('r', "r.r r.r rrr"), ('y', "y.. .y. ..y"), ('c', ".c. c.c ..."), ('q', "q.q qqq .q."),
+    ('y', ".y. yyy yyy"), ('e', "e.e .e. e.e"), ('y', "y.y .y. ..."), ('o', ".o. o.o o.."),
+    ('e', ".e. eee .e."), ('c', "c.c c.c c.c"), ('u', "uuu u.u uu."), ('m', "mmm mmm m.m"),
+    ('e', ".e. e.e eee"), ('w', ".w. www .w."), ('y', "y.y yyy y.y"), ('g', "ggg .g. ggg"),
+    ('c', "cc. .c. .cc"), ('u', "uuu ... uuu"), ('a', ".a. aaa .a."), ('o', ".o. ooo ooo"),
+    ('w', "w.w ... w.w"),
+]
+for i, (col, glyph) in enumerate(ABILITIES):
+    c = Cell(T, 320 + i)
+    c.rect(0, 0, 4, 4, 'black')
+    badge(c, 1, 1, glyph.split(), UKEY)
+    put(123 + i if i < 5 else 134 + i - 5, c)
+
 # ---- bases --------------------------------------------------------------------------------------
 # The population box (top-left) is drawn by the game.
 
@@ -1067,8 +1150,6 @@ settlement(130, (0, 9, 15, 14), [(4, 11, 4), (12, 11, 3)], [(7, 8, 1, 10), (10, 
 settlement(131, (1, 9, 14, 10), [(7, 9, 4)], [], True)
 settlement(132, (0, 9, 15, 10), [(5, 9, 4), (12, 9, 3)], [(8, 9, 3, 8)], True)
 settlement(133, (0, 9, 15, 10), [(4, 9, 4), (12, 9, 3)], [(7, 8, 1, 8), (10, 11, 3, 8)], True)
-for i in range(134, 160):
-    put(i, Cell(T))
 
 # ---- pixel font (3x5, at the top-left of its cell) ---------------------------------------------
 

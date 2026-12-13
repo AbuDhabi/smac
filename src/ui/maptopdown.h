@@ -56,6 +56,12 @@ void MapTopdown_draw_tile(Buffer* dest, int32_t f, int32_t x, int32_t y, int32_t
 // flag = false leaves out the faction flag, order letter and health bar (a design, not a unit).
 void MapTopdown_draw_unit(Buffer* dest, int32_t veh_id, int32_t px, int32_t py, int32_t s, bool flag = true);
 void MapTopdown_draw_base_marker(Buffer* dest, int32_t base_id, int32_t px, int32_t py, int32_t s);
+// A unit design (Units[unit_id]) as the map draws its units, without flag: the chassis or role
+// sprite with its weapon, armour and ability overlays.
+void MapTopdown_draw_design(Buffer* dest, int32_t unit_id, int32_t faction, int32_t px, int32_t py, int32_t s);
+// A module's picture centred on a square of size s: kind 0 chassis, 1 weapon, 2 armour, 3 reactor,
+// 4 ability (id: the component's index).
+void MapTopdown_draw_part(Buffer* dest, int32_t kind, int32_t id, int32_t faction, int32_t px, int32_t py, int32_t s);
 // A worked tile's nutrients, minerals and energy along the bottom of its square.
 void MapTopdown_draw_yields(Buffer* dest, int32_t px, int32_t py, int32_t s, const int32_t yields[3]);
 
