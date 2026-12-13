@@ -1007,7 +1007,10 @@ def multi():
     blk(1, 8, 0x8A, 0x1C, time)
     blk(1, 0x25, 0x8A, 0x12, strip('n1'))
     blk(1, 0x51, 0x8A, 0x12, strip('n2', 'b2'))
-    blk(1, 0x38, 0x8A, 0x18, metal)
+    # The bottom art: the panel continues behind the votes line (drawn over the art's top two
+    # thirds, under the Council button), then the metal foot.
+    blk(1, 0x38, 0x8A, 0x10, strip('n1'))
+    blk(1, 0x48, 0x8A, 0x08, metal)
     for i, (face, light, dark) in enumerate((('org_d', 'org', 'black'), ('org', 'org_l', 'org_d'),
                                              ('org_l', 'yel', 'org'))):
         def button(u, v, W, H, face=face, light=light, dark=dark):

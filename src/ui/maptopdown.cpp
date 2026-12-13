@@ -68,6 +68,7 @@ enum Cell : int32_t {
     kCrawler = 108,
     kTransport = 109,
     kSeaFormer = 110,
+    kSeaColony = 158,
     kArtifact = 111,
     kMindWorms = 112,
     kIsle = 113,
@@ -812,7 +813,7 @@ int32_t design_cell(int32_t unit_id, bool* chassis) {
     default: break;
     }
     switch (u.weapon_id) {
-    case WPN_COLONY_MODULE: return triad == TRIAD_SEA ? kTransport : kColonyPod;
+    case WPN_COLONY_MODULE: return triad == TRIAD_SEA ? kSeaColony : kColonyPod;
     case WPN_TERRAFORMING_UNIT: return triad == TRIAD_SEA ? kSeaFormer : kFormer;
     case WPN_PROBE_TEAM:
         if (triad == TRIAD_LAND) return kProbe;

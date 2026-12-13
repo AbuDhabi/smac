@@ -846,6 +846,24 @@ unit(109, [  # transport: a ship with cargo
     "                ",
     "                ",
 ])
+unit(158, [  # sea colony pod: a hull carrying the colony dome
+    "                ",
+    "                ",
+    "                ",
+    "        RRRRR   ",
+    "       RcccccR  ",
+    "      RcwcccccR ",
+    "      RcccccccR ",
+    "  RRRRRRRRRRRRRR",
+    "  RFFFFFFFFFFFFR",
+    "  RwwwwwwwwwwwwR",
+    "   RLLLLLLLLLLR ",
+    "    RRRRRRRRRR  ",
+    "                ",
+    "  aaAaaAaaAaaAaa",
+    "                ",
+    "                ",
+])
 unit(110, [  # sea former: a boat with a crane
     "                ",
     "                ",

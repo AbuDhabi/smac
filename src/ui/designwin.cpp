@@ -429,7 +429,7 @@ bool PickerState::available(int32_t i) const {
     case 0: return has_tech(Chassis[id].preq_tech, faction) != 0;
     case 1: return has_tech(Weapon[id].preq_tech, faction) != 0;
     case 2: return missile_armor || has_tech(Armor[id].preq_tech, faction) != 0;
-    default: return has_tech(Reactor[id].preq_tech, faction) != 0;
+    default: return has_tech(Reactor[id - 1].preq_tech, faction) != 0;
     }
 }
 
@@ -444,7 +444,7 @@ std::string component_name(int32_t kind, int32_t id) {
     case 0: return Chassis[id].offsv1_name;
     case 1: return Weapon[id].name;
     case 2: return Armor[id].name;
-    default: return Reactor[id].name;
+    default: return Reactor[id - 1].name;
     }
 }
 
@@ -556,18 +556,17 @@ int32_t run_picker(DesignWinState* dw, int32_t kind, int32_t current) {
         }
         break;
     default:
-        for (int32_t i = 1; i < 4; i++)  // (reactor 0 is not listed: the index is one less)
-            if (Reactor[i].preq_tech > -2) p.items.push_back(i);
+        for (int32_t i = 0; i < 4; i++)  // (reactor ids are one more than the table index)
+            if (Reactor[i].preq_tech > -2) p.items.push_back(i + 1);
         break;
     }
-    int32_t start = kind == 3 ? current - 1 : current;
-    p.sel = start;
+    p.sel = current;
     p.valid = 0;
     if (p.sel >= 20) p.first = (p.sel / 5 - 3) * 5;
     sw_init(&p, dw->x, dw->y, dw->canvas.width, dw->canvas.height, false);
     sw_run(&p);
     sw_clear_buttons(&p);
-    if (p.sel >= 0 && p.valid) return kind == 3 ? p.sel + 1 : p.sel;
+    if (p.sel >= 0 && p.valid) return p.sel;
     return current;
 }
 
@@ -665,8 +664,8 @@ void DesignWinState::select_armor() {
 }
 
 void DesignWinState::select_reactor() {
-    int32_t k = run_picker(this, 3, filtered_index(&Reactor[0], 4, reactor));
-    reactor = from_filtered(&Reactor[0], 4, k);
+    int32_t k = run_picker(this, 3, filtered_index(&Reactor[0], 4, reactor - 1));
+    reactor = from_filtered(&Reactor[0], 4, k) + 1;
     check_abil();
 }
 
@@ -1003,7 +1002,7 @@ void DesignWinState::draw_component(Buffer* c, int32_t kind) {
         parts = 4;
         break;
     case 3:
-        nm = Reactor[reactor].name;
+        nm = Reactor[reactor - 1].name;
         val = std::to_string(reactor);
         parts = 1 | 8;
         break;
@@ -1226,7 +1225,7 @@ void DesignWinState::draw_flash(Buffer* c) {
     line(8, Weapon[weapon].name);
     line(9, Armor[armor].name);
     line(10, Chassis[chassis].offsv1_name);
-    line(11, Reactor[reactor].name);
+    line(11, Reactor[reactor - 1].name);
     line(12, slot[0] >= 0 ? Ability[slot[0]].name : "-");
     line(13, slot[1] >= 0 ? Ability[slot[1]].name : "-");
 }

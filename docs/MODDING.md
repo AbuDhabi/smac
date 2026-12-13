@@ -273,7 +273,8 @@ An unknown value warns and falls back to `game`.
 | 128–130 | land base, population < 4, < 8, larger | |
 | 131–133 | sea base, same sizes | |
 | 134–157 | abilities 5–28 | as 123–127 |
-| 158–159 | unused | |
+| 158 | sea colony pod | |
+| 159 | unused | |
 | 160–198 | font: `0`–`9`, `A`–`Z`, `-`, `*`, `/` | 3×5 art pixels at each cell's top-left |
 
 Where two kinds of land ground meet, each tile dithers its neighbour's ground into its first two
